@@ -1,0 +1,31 @@
+# 8PM Mario Strikers — Windows portable installation
+
+This fork is an experimental source implementation of a relocatable Windows player setup. It does not distribute game files, keys, a built game, or protected assets. It retains upstream validation of the player-supplied files and the game-free host release requirements.
+
+## Player workflow
+
+1. Extract a complete, verified 8PM player release into a writable local folder. Do not run from inside a ZIP.
+2. Open `StrikersSetup.exe` and select your own extracted ExeFS and RomFS for the supported update, following upstream instructions.
+3. Setup uses the packaged, hash-verified compiler and embedded Python/wheels, verifies local runtime dependencies, and makes independent local copies of the selected inputs.
+4. Start the root `StrikersRecomp.exe`. The launcher derives all working locations from its executable, not a shortcut or the launch directory.
+5. With setup and game closed, move/copy the **whole** folder to another writable local folder or drive, then run the root executable again. Do not move only the executable, or keep using an old desktop shortcut.
+
+Keep `userdata/` (saves and controller settings), `strikers.ini`, `cache/`, `build/` (local inputs and generated binaries), `toolchain/`, and `installer/` with the root DLLs/executables. The current upstream eight-controller behavior is unchanged. The existing CPU compatibility check rebuilds for an older compatible processor when necessary, using the local toolchain and game inputs.
+
+## Long paths
+
+Setup, launcher, and host declare Win32 long-path awareness. For local paths over 100 characters or with non-ASCII characters, setup and launcher allocate a temporary free DOS drive letter in the current Windows logon session. This keeps legacy compiler and archive helper paths short without changing global long-path settings, requiring admin rights, or saving a drive letter in the installation. Each process releases its own exact mapping when it exits normally. An abrupt termination may leave a session-local alias until sign-out. A free letter (D–Z) is required for this fallback. Network/UNC paths, paths Windows Explorer cannot extract or launch from, and filesystem component limits are not guaranteed.
+
+## Dependencies
+
+The complete player package must contain the pinned LLVM, embedded Python ZIP, wheel cache, app-local MSVC runtime and other runtime DLLs. Setup does not download build dependencies by default or install any system-wide packages. It writes a dependency check report under `installer/portable-check.json`. Integrity failures require restoring a verified full package.
+
+64-bit supported Windows, a working Vulkan-capable GPU/driver, Windows media components (including the VP9 extension for videos), and sufficient local storage remain destination-PC prerequisites. Drivers and Windows codecs cannot be made portable by copying the game folder.
+
+No remote update source is configured for this fork. The signed updater can still finish a local CPU compatibility rebuild; do not direct it at an upstream release channel. Existing upstream game-free release acceptance gates are unchanged.
+
+## Validation status
+
+Game-free checks: `python -m unittest discover -s tests -p test_portable_install.py`. With the MSVC developer command prompt, compile and run `cl /nologo /EHsc /std:c++17 /utf-8 tests\\portable_root_win32.cpp user32.lib`, then `portable_root_win32.exe` to exercise temporary drive allocation against a synthetic deep folder (no game files needed).
+
+This is source-level work. Test a real built player package on Windows, including offline setup from a deep path, movement to another drive, save/controller preservation, and older-CPU rebuild, before calling a release production-ready. A game boot is not part of the game-free source tests.

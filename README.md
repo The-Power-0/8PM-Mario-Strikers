@@ -1,4 +1,8 @@
-# strikers-recomp
+# 8PM Mario Strikers
+
+A Windows portability-focused fork of [MTG9T4/strikers-recomp](https://github.com/MTG9T4/strikers-recomp). The upstream game-free framework, GPL licensing and eight-controller support remain unchanged. This experimental fork focuses on deep local paths, bundled dependencies, and moving the entire finished installation without reinstalling. See [8PM portable installation](docs/8PM-PORTABLE.md) for details and limitations.
+
+## Upstream strikers-recomp
 
 A static recompilation of Mario Strikers: Battle League (Switch, title 010019401051C000, update v393216 / 1.3.2) into a
 native host runtime, following the approach of ssbu-recomp and smo-recomp: the game's AArch64 code is translated to

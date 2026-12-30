@@ -20,8 +20,8 @@ import sys
 import time
 import urllib.request
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+ROOT = Path(__file__).absolute().parents[1]
+sys.path.insert(0, str(Path(__file__).absolute().parent))
 sys.path.insert(0, str(ROOT / 'tools/release'))
 
 PUBLIC_KEY = 'ac0d39ad8a2a33f2fdee3bbfec14d54b24735c476ab8e2dbd6c57fa68ccfcc18'
@@ -57,14 +57,14 @@ def sha256(path):
 
 
 def service():
-    """The base URL: strikers.ini's group_service. STRIKERS_UPDATE_BASE is for tests on this PC only."""
+    """The base URL: strikers.ini's update_service. STRIKERS_UPDATE_BASE is for tests on this PC only."""
     test = os.environ.get('STRIKERS_UPDATE_BASE', '')
     if test:
         if not re.fullmatch(r'http://127\.0\.0\.1:\d{2,5}', test):
             raise ValueError('STRIKERS_UPDATE_BASE takes a local test address only')
         return test
     for line in (ROOT / 'strikers.ini').read_text(encoding='utf-8', errors='replace').splitlines():
-        m = re.match(r'\s*group_service\s*=\s*(\S+)', line)
+        m = re.match(r'\s*update_service\s*=\s*(\S+)', line)
         if m and re.fullmatch(r'https://[A-Za-z0-9.-]+', m[1].rstrip('/')):
             return m[1].rstrip('/')
     raise ValueError('No update service is set in strikers.ini')
@@ -355,25 +355,15 @@ def build(env, report):
 
 def game_art():
     """Copies installed before 1.0.11 had the icon and start-up picture built into the programs; the project no longer ships
-    any artwork. Read them once from the player's own files (installer/game_art.py) while those are still where setup found
-    them, and give the shortcut the icon. Cosmetic: nothing here stops an update."""
+    any artwork. Read them from the install's local copy (installer/game_art.py). Cosmetic: nothing here stops an update."""
     art = ROOT / 'build/game-art'
     if (art / 'icon.ico').is_file():
         return
     try:
-        selection = json.loads((ROOT / 'build/player-state.json').read_text())['selection']
         sys.path.insert(0, str(ROOT / 'installer'))
         import game_art as maker
-        from shortcut import create_shortcut
-        read = None
-        if 'exefs' in selection:                 # the folders the player extracted (installer/game_files.py)
-            read = lambda: maker.icon_in_folders([selection[k]['path'] for k in ('exefs', 'romfs')])
-        if read is None:
-            return
-        maker.make(read(), art)
-        link = ROOT / 'Strikers Recomp.lnk'
-        if link.exists():
-            create_shortcut(link, ROOT / 'StrikersRecomp.exe', ROOT, art / 'icon.ico')
+        dump = ROOT / 'build/dump/update'
+        maker.make(maker.icon_in_folders([str(dump/'exefs'), str(dump/'romfs')]), art)
     except (Exception, SystemExit) as error:
         print('game art: skipped (%s)' % type(error).__name__, flush=True)
 

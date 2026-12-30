@@ -1,4 +1,4 @@
-STRIKERS RECOMP — PLAYER SETUP (Mario Strikers: Battle League on PC)
+8PM MARIO STRIKERS — PORTABLE PLAYER SETUP (Mario Strikers: Battle League on PC)
 
 Use 64-bit Windows 10 version 1903 or later, or Windows 11, with a Vulkan-capable
 graphics driver and at least 20 GB free space. The game's videos need Windows'
@@ -15,10 +15,11 @@ to, such as a folder in Documents. Do not run Setup from inside the ZIP.
    the game's own icon. Open StrikersSetup.exe and choose the two folders.
 2. Choose Check files and build. Keep the PC on. Setup takes about 10 minutes,
    and can take longer on a slower PC. It also prepares your graphics, so your
-   first match runs smoothly. Downloads are build tools only. Your game files are
+   first match runs smoothly. The complete release includes offline build tools. Your game files are
    never uploaded. Their originals are read-only.
-3. When ready, open Strikers Recomp in this folder. You may copy its
-   shortcut to your Desktop. Keep the game folder where you extracted it.
+3. When ready, open StrikersRecomp.exe in this folder. Close the game and
+   setup before moving or copying the complete installation folder. Open the
+   executable at its new location; never use an old absolute shortcut.
    The first launch prepares graphics. The game window shows Preparing
    graphics with an elapsed time; this can take several minutes on a slower PC
    or after a driver update. Keep the cache folder with the game to reuse that work.

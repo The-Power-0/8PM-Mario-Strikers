@@ -6,8 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-sys.path.insert(0,str(Path(__file__).resolve().parent))
-ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(Path(__file__).absolute().parent))
+ROOT=Path(__file__).absolute().parents[1]
 sys.path.insert(0,str(ROOT/'tools/release'))
 from common import clean_environment, sha256, within
 import game_files
@@ -15,7 +15,6 @@ import game_files
 # Setup builds the game from the ExeFS and RomFS folders the player extracted from their own Switch (game_files.py).
 PACKAGES=False
 FOLDERS=True                    # this run's mode, for the failure message
-SHORTCUT='Strikers Recomp.lnk'
 
 
 def progress(percent,text):
@@ -148,15 +147,9 @@ def main():
         import shutil
         shutil.copyfile(work/'player-dll/strikers_game.dll',ROOT/'strikers_game.dll')
         shutil.copyfile(work/'player-sdk/strikers_sdk.dll',ROOT/'strikers_sdk.dll')
-        # Portable shortcut stays inside the install folder. The player can copy
-        # it to Desktop; setup never writes outside this tree.
-        progress(91,'Creating your game shortcut…')
-        step_start=time.monotonic()
-        from shortcut import create_shortcut
-        # The icon is the game's own (installer/game_art.py, from the player's files); none ships with this project.
-        icon=work/'game-art/icon.ico'
-        create_shortcut(ROOT/SHORTCUT,ROOT/'StrikersRecomp.exe',ROOT,icon if icon.is_file() else None)
-        timings.append(dict(step='shortcut',seconds=time.monotonic()-step_start));save_timings()
+        # StrikersRecomp.exe is the portable entry point. Never create an absolute
+        # Windows shortcut (it could contain an ephemeral drive letter).
+        progress(91,'Finalizing the portable installation…')
         (work/'setup-complete.json').write_text(json.dumps(dict(seconds=time.monotonic()-start)))
         (ROOT/'installer/request.json').unlink()
         (ROOT/'installer/packages.txt').unlink(missing_ok=True)

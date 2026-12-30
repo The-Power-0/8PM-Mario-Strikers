@@ -10,6 +10,7 @@
 #include <fstream>
 #include <stdexcept>
 #include "gui_self_test.h"
+#include "portable_root.h"
 #include "../../runtime/core/report_send.h"
 
 static HWND launcher_, launch_status_, play_, update_;
@@ -23,6 +24,8 @@ static ULONGLONG launch_start_;
 static std::streamoff log_offset_;
 static std::string log_pending_;
 static std::wstring own_folder_;
+static portable::Root portable_root_;
+static HANDLE update_thread_;
 
 // In-game updates (installer/update.py). The check runs before the game starts and gives up after 6 s: offline, or no
 // service in strikers.ini, the game simply starts. Its one line of JSON is read for "available", "pending", "version"
@@ -190,8 +193,7 @@ static std::wstring send_crash_report(const std::wstring &own,const std::wstring
 }
 
 static int run_game(int argc,wchar_t **argv) {
-    wchar_t module[32768]; GetModuleFileNameW(nullptr,module,32768);
-    std::wstring own=module; auto cut=own.find_last_of(L"\\/"); own=own.substr(0,cut);
+    std::wstring own=own_folder_;
     bool test=argc>1 && wcscmp(argv[1],L"--crash-test")==0;
     std::wstring user=own+L"\\userdata", exe=own+L"\\strikers_native.exe";
     if(test) {
@@ -212,6 +214,15 @@ static int run_game(int argc,wchar_t **argv) {
         for(const auto &file:{exe,own+L"\\strikers_game.dll",own+L"\\strikers_sdk.dll",elf}){
             if(GetFileAttributesW(file.c_str())==INVALID_FILE_ATTRIBUTES){
                 log_failure("Run StrikersSetup.exe to finish building this PC copy first.\r\n");CloseHandle(out);return 70;
+            }
+        }
+    }
+    if(!test&&!GetEnvironmentVariableW(L"STRIKERS_PAD_SELFTEST",nullptr,0)){
+        for(const wchar_t *name:{L"SDL3.dll",L"strikers_glslang.dll",L"libopus-0.dll",
+            L"strikers_zt.dll",L"msvcp140.dll",L"vcruntime140.dll",L"vcruntime140_1.dll"}){
+            if(GetFileAttributesW((own+L"\\"+name).c_str())==INVALID_FILE_ATTRIBUTES){
+                auto missing="Missing app-local dependency: "+narrow(name,CP_UTF8)+". Restore the original release files.\r\n";
+                log_failure(missing.c_str());CloseHandle(out);return 70;
             }
         }
     }
@@ -329,10 +340,8 @@ static LRESULT CALLBACK launch_messages(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         delete offer;return 0;
     }
     if(msg==WM_COMMAND&&wp==2&&!running_){
-        std::wstring setup=own_folder_+L"\\StrikersSetup.exe",command=L"\""+setup+L"\" --update";
-        STARTUPINFOW si={sizeof si};PROCESS_INFORMATION p={};
-        if(CreateProcessW(setup.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,own_folder_.c_str(),&si,&p)){
-            CloseHandle(p.hThread);CloseHandle(p.hProcess);DestroyWindow(h);
+        if(portable::handoff(portable_root_.physical,L"StrikersSetup.exe",L"--update")){
+            DestroyWindow(h);
         }else SetWindowTextW(launch_status_,L"The update could not start; run StrikersSetup.exe --update from this folder.");
         return 0;
     }
@@ -385,10 +394,10 @@ static LRESULT CALLBACK launch_messages(HWND h,UINT msg,WPARAM wp,LPARAM lp){
 int wmain(int argc,wchar_t **argv){
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     // Existing crash regression mode keeps exactly the same debugger path.
+    if(!portable::open_or_report(portable_root_,portable::module_folder()))return 69;
+    own_folder_=portable_root_.path;
     if(argc>1&&!wcscmp(argv[1],L"--crash-test"))return run_game(argc,argv);
     argc_=argc;argv_=argv;
-    wchar_t module[32768];GetModuleFileNameW(nullptr,module,32768);
-    own_folder_=std::filesystem::path(module).parent_path().wstring();
     game_log_=own_folder_+L"\\userdata\\last-game.log";
     try{if(argc==3&&!wcscmp(argv[1],L"--self-test"))gui_test::load(argv[2]);}
     catch(...){return 64;}
@@ -399,7 +408,7 @@ int wmain(int argc,wchar_t **argv){
     cls.hIconSm=(HICON)LoadImageW(instance,MAKEINTRESOURCEW(1),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),0);
     cls.hCursor=LoadCursor(nullptr,IDC_ARROW);cls.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);
     RegisterClassExW(&cls);
-    HWND h=CreateWindowW(cls.lpszClassName,L"Strikers Recomp",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
+    HWND h=CreateWindowW(cls.lpszClassName,L"8PM Mario Strikers",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
         CW_USEDEFAULT,CW_USEDEFAULT,520,170,nullptr,nullptr,instance,nullptr);
     if(!h)return 69;
     /* As a PC game starts: the game window is the first thing on screen. This window stays hidden; it shows itself only
@@ -417,8 +426,11 @@ int wmain(int argc,wchar_t **argv){
             SendMessageW(h,WM_COMMAND,2,0);
         }else{
             PostMessageW(h,WM_COMMAND,1,0);
-            if(argc==1){HANDLE check=CreateThread(nullptr,0,update_check,nullptr,0,nullptr);if(check)CloseHandle(check);}
+            if(argc==1)update_thread_=CreateThread(nullptr,0,update_check,nullptr,0,nullptr);
         }
     }
-    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return (int)msg.wParam;
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    // The update helper also uses the session drive: keep it valid until the helper exits.
+    if(update_thread_){WaitForSingleObject(update_thread_,INFINITE);CloseHandle(update_thread_);}
+    return (int)msg.wParam;
 }

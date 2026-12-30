@@ -1,4 +1,4 @@
-# Mario Strikers: Battle League (PC recompilation)
+# 8PM Mario Strikers (PC recompilation)
 
 ## Install
 
@@ -17,7 +17,7 @@ Extract both on your own Switch with a homebrew dump tool (nxdumptool, for
 example: dump the update's ExeFS, and the game's RomFS with the update applied)
 and copy them to your PC. This project reads no game package and no console
 key, and decrypts nothing; it does not supply game files. For the game's own
-icon on the shortcut and windows, also put the game's `icon_AmericanEnglish.dat`
+icon on the game window, also put the game's `icon_AmericanEnglish.dat`
 (from its control data) next to those folders; without it Windows' plain icon
 is used.
 
@@ -28,14 +28,14 @@ code-signed: if Windows SmartScreen stops it, choose **More info**, then **Run
 anyway**). Choose the two folders
 and press **Check files and build**. Do not open the ZIP and run Setup from
 inside it. Keep the PC awake until Setup finishes. Setup copies the game's data
-into its own folder (on the same drive it links the files instead, using no
-extra space), so you may move your extracted folders afterwards.
+into its own folder as independent copies, so you may move your extracted folders afterwards.
 
 Setup checks the game's identity and file integrity, then builds your game DLL
 on your PC. Its progress estimate can change; a first build can take 10–60
 minutes or longer on a slower PC. Your game files stay on your PC. Setup
 does not upload them and does not change their originals. Build helpers stay
-inside the extracted folder; you do not install Visual Studio or Python.
+inside the extracted folder; you do not install Visual Studio or Python. The
+complete 8PM release contains its pinned dependency cache for offline setup.
 
 Your first launch prepares graphics for this PC. The launcher's elapsed time
 shows that it is working; this can take several minutes on a slower PC or after
@@ -43,10 +43,10 @@ a driver update. Keep the `cache` folder so launches can reuse that work.
 
 ## First launch
 
-Open **Strikers Recomp** in the extracted folder. You can copy that shortcut
-to your Desktop or Start menu yourself. Keep the extracted folder in place.
-The portable setup writes only inside that folder, so it does not automatically
-write a shortcut to your Windows profile.
+Open **StrikersRecomp.exe** in the extracted folder. With the game and setup
+closed, you can move the entire folder to a new local location or drive and
+open that executable there. No absolute shortcut is created. See
+[8PM portable installation](8PM-PORTABLE.md) for deep paths and dependency limitations.
 
 The launcher shows **Preparing graphics...** with an elapsed time until the
 first game frame is ready. Graphics may need preparing again after a driver

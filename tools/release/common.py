@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import zipfile
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).absolute().parents[2]
 
 
 def sha256(path):
@@ -17,24 +17,25 @@ def sha256(path):
 
 
 def within(root, path):
-    root, path = Path(root).resolve(), Path(path).resolve()
+    candidate = Path(path).absolute()
+    root, path = Path(root).resolve(), candidate.resolve()
     if path == root or root not in path.parents:
         raise ValueError('Output must be inside its designated folder')
     # resolve follows existing junctions/symlinks before the containment check.
-    return path
+    return candidate
 
 
 def clean_environment(folder, llvm):
     """An allowlisted child environment; never inherits developer search paths."""
-    folder = Path(folder).resolve()
+    folder = Path(folder).absolute()
     tmp = folder / 'temp'
     tmp.mkdir(parents=True, exist_ok=True)
     win = Path(os.environ.get('SystemRoot', r'C:\Windows'))
     return dict(SystemRoot=str(win), WINDIR=str(win), COMSPEC=str(win / 'System32/cmd.exe'),
-                PATH=os.pathsep.join((str(Path(llvm).resolve() / 'bin'), str(win / 'System32'))),
+                PATH=os.pathsep.join((str(Path(llvm).absolute() / 'bin'), str(win / 'System32'))),
                 TEMP=str(tmp), TMP=str(tmp), USERPROFILE=str(folder), HOME=str(folder),
                 APPDATA=str(folder / 'profile/roaming'), LOCALAPPDATA=str(folder / 'profile/local'),
-                PYTHONNOUSERSITE='1', PYTHONDONTWRITEBYTECODE='1', LLVM_ROOT=str(Path(llvm).resolve()))
+                PYTHONNOUSERSITE='1', PYTHONDONTWRITEBYTECODE='1', LLVM_ROOT=str(Path(llvm).absolute()))
 
 
 def run(command, env, cwd, log=None):
@@ -49,7 +50,7 @@ def run(command, env, cwd, log=None):
 
 
 def safe_unzip(archive, destination):
-    destination = Path(destination).resolve()
+    destination = Path(destination).absolute()
     with zipfile.ZipFile(archive) as z:
         for entry in z.infolist():
             if '\\' in entry.filename or ':' in entry.filename or entry.filename.startswith('/'):

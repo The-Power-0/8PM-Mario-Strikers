@@ -53,6 +53,7 @@ def main():
     add(ROOT/'tools/release/README-PLAYERS.txt','README-PLAYERS.txt')
     add(ROOT/'tools/release/strikers.ini','strikers.ini')
     add(ROOT/'docs/PLAYING.md','docs/PLAYING.md')
+    add(ROOT/'docs/8PM-PORTABLE.md','docs/8PM-PORTABLE.md')
     add(ROOT/'LICENSE','LICENSE')
     # Source tools are shipped as source, not frozen with unlicensed game data.
     for name in tracked_sources():

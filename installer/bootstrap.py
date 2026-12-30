@@ -7,7 +7,7 @@ import sys
 import urllib.request
 from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).absolute().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/release'))
 from common import safe_unzip, sha256
 

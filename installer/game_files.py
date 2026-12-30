@@ -11,7 +11,7 @@ A folder that holds exefs/ and romfs/ folders may be chosen for either.
 
 check: the ExeFS is this game's 1.3.2 program (the program id in main.npdm, the build id of main, the segment hashes of
 every module) and the RomFS is the 1.3.2 data (its file count and size). copy: both into <dump>/exefs and <dump>/romfs
-(build/dump/update), each file hard-linked when the folders are on the same drive (no second 3 GB), copied otherwise.
+(build/dump/update), as independent copies so the installation can be moved.
 The player's folders are only read.
 """
 import os
@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 import shutil
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/extract'))
+sys.path.insert(0, str(Path(__file__).absolute().parents[1] / 'tools/extract'))
 
 PROGRAM_ID = 0x010019401051C000
 MAIN_BUILD_ID = '2e90f0815b1f92a1cbf013b3f4d358f41d729f4e'     # main of update v393216 (1.3.2)
@@ -48,10 +48,14 @@ def readonly(folders, root):
     """Refuse folders that setup's own output could overwrite or that would copy the installation into itself."""
     root = Path(root).resolve()
     for folder in folders:
-        if folder == root or folder in root.parents:
+        # Compare directory identities too: a temporary DOS drive can spell
+        # the same directory differently even after path normalization.
+        if any(folder.samefile(parent) for parent in (root, *root.parents)):
             raise ValueError('Choose extracted folders outside this setup folder')
-        if root in folder.parents and folder.relative_to(root).parts[0].lower() in PROTECTED:
-            raise ValueError('Choose your extracted folders outside the installer, build, toolchain and userdata folders')
+        for protected in PROTECTED:
+            candidate = root / protected
+            if candidate.is_dir() and any(candidate.samefile(parent) for parent in (folder, *folder.parents)):
+                raise ValueError('Choose your extracted folders outside the installer, build, toolchain and userdata folders')
 
 
 def safe_name(relative):
@@ -107,14 +111,11 @@ def check(exefs, romfs):
 
 
 def place(source, target):
-    """A hard link when the drive allows it, else a copy. An existing target is replaced."""
+    """Copy independently of the selected source; never modify or link to it."""
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         target.unlink()
-    try:
-        os.link(source, target)
-    except OSError:
-        shutil.copyfile(source, target)
+    shutil.copyfile(source, target)
 
 
 def copy(exefs, romfs, dump):

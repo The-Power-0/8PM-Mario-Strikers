@@ -15,11 +15,13 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 #include "../tools/release/gui_self_test.h"
+#include "../tools/release/portable_root.h"
 
 static HWND window_, paths_[3], status_, progress_, start_;
 static HFONT font_;
 static bool active_;
 static std::wstring root_, selected_[3];
+static portable::Root portable_root_;
 // The game comes from the ExeFS and RomFS folders the player extracted from their own Switch (installer/game_files.py).
 static bool folders_=true;
 static int rows_=2;               // the chosen paths: ExeFS and RomFS folders
@@ -192,7 +194,8 @@ static std::wstring resolved(const std::wstring &path,bool folder){
     CloseHandle(file);if(!n||n>=32768)throw std::runtime_error("Cannot resolve selected path");return result;
 }
 static bool readonly_inputs(){
-    std::wstring root=resolved(root_,true)+L"\\";
+    std::wstring root=resolved(portable_root_.physical,true);
+    if(root.back()!=L'\\')root+=L'\\';
     for(int i=0;i<rows_;i++){const auto &file=selected_[i];
         if(file.empty()||GetFileAttributesW(file.c_str())==INVALID_FILE_ATTRIBUTES)continue;
         std::wstring actual=resolved(file,folders_);
@@ -242,7 +245,6 @@ static DWORD WINAPI update_worker(void*){
 static DWORD WINAPI build(void*){
     bool success=false;
     try{
-        if(utf8(root_).size()>140)throw std::runtime_error("Move this folder to a shorter path, such as C:\\Games\\StrikersPC");
         directory(root_+L"\\installer");
         log_=CreateFileW((root_+L"\\installer\\setup.log").c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_ALWAYS,0,nullptr);
         if(log_==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot save setup.log in this folder");
@@ -251,6 +253,8 @@ static DWORD WINAPI build(void*){
         // Keep PowerShell's first-run cache and every helper's temporary/profile
         // paths local too, before embedded Python can construct its own block.
         sandbox_environment();
+        // Player distributions already contain the pinned, verified cache.
+        SetEnvironmentVariableW(L"STRIKERS_OFFLINE",L"1");
         directory(root_+L"\\installer\\cache");directory(root_+L"\\toolchain");directory(root_+L"\\toolchain\\python");
         std::string request="{\"exefs\":"+json_string(selected_[0])+",\"romfs\":"+json_string(selected_[1])+"}";
         HANDLE file=CreateFileW((root_+L"\\installer\\request.json").c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);
@@ -275,7 +279,9 @@ static DWORD WINAPI build(void*){
             L"[IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$dest,$true) } } finally { $zip.Dispose() }";
         process(powershell,L"-NoLogo -NoProfile -NonInteractive -Command "+quote(script));
         std::wstring python=root_+L"\\toolchain\\python\\python.exe";
-        process(python,L"-I -X utf8 -B installer/bootstrap.py");process(python,L"-I -X utf8 -B installer/player_setup.py");success=true;
+        process(python,L"-I -X utf8 -B installer/bootstrap.py");
+        process(python,L"-I -X utf8 -B installer/portable_check.py");
+        process(python,L"-I -X utf8 -B installer/player_setup.py");success=true;
     }catch(const std::exception &e){error_=wide(e.what());if(error_.empty()||error_.back()!=L'.')error_+=L'.';try{note(utf8(error_));}catch(...){}}
     if(log_!=INVALID_HANDLE_VALUE){CloseHandle(log_);log_=INVALID_HANDLE_VALUE;}
     PostMessageW(window_,FINISHED,success,0);return 0;
@@ -380,8 +386,7 @@ static LRESULT CALLBACK messages(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         finished_=true;successful_=wp!=0;
         if(update_mode_&&wp&&!gui_test::enabled){
             // Updated: the launcher again, which now plays (it finds nothing newer).
-            STARTUPINFOW si={sizeof si};PROCESS_INFORMATION p={};std::wstring launcher=root_+L"\\StrikersRecomp.exe",command=quote(launcher);
-            if(CreateProcessW(launcher.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,root_.c_str(),&si,&p)){CloseHandle(p.hThread);CloseHandle(p.hProcess);DestroyWindow(h);return 0;}
+            if(portable::handoff(portable_root_.physical,L"StrikersRecomp.exe",L"")){DestroyWindow(h);return 0;}
         }
         const wchar_t *text=wp?(update_mode_?L"Updated! Open Strikers Recomp to play.":L"Ready! Open Strikers Recomp in this folder to play."):error_.c_str();
         SetWindowTextW(status_,text);if(wp)SendMessageW(progress_,PBM_SETPOS,100,0);
@@ -394,8 +399,8 @@ static LRESULT CALLBACK messages(HWND h,UINT msg,WPARAM wp,LPARAM lp){
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
-    wchar_t path[32768];DWORD n=GetModuleFileNameW(nullptr,path,32768);if(!n||n>=32768)return 1;
-    root_=path;root_=root_.substr(0,root_.find_last_of(L"\\/"));
+    if(!portable::open_or_report(portable_root_,portable::module_folder()))return 1;
+    root_=portable_root_.path;
     int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if(argc>=2&&!wcscmp(argv[argc-1],L"--folders")){folders_=true;rows_=2;argc--;}
     try{if(argc==3&&!wcscmp(argv[1],L"--self-test"))gui_test::load(argv[2]);
@@ -414,7 +419,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
     cls.hIconSm=(HICON)LoadImageW(instance,MAKEINTRESOURCEW(1),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),0);
     cls.hCursor=LoadCursor(nullptr,IDC_ARROW);cls.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);RegisterClassExW(&cls);
     RECT size={0,0,700,490};AdjustWindowRect(&size,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,FALSE);
-    HWND h=CreateWindowW(cls.lpszClassName,update_mode_?L"Strikers Recomp — Update":L"Strikers Recomp — Setup",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
+    HWND h=CreateWindowW(cls.lpszClassName,update_mode_?L"8PM Mario Strikers — Update":L"8PM Mario Strikers — Setup",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
                          CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,instance,nullptr);
     if(!h)return 2;ShowWindow(h,show);if(gui_test::enabled)SetTimer(h,21,200,nullptr);MSG msg;
     while(GetMessageW(&msg,nullptr,0,0)>0){if(!IsDialogMessageW(h,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}

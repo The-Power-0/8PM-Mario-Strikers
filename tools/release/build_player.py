@@ -11,7 +11,7 @@ import re
 import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).absolute().parent))
 from common import ROOT, clean_environment, run, sha256, within
 from windows_process import run_compiler
 
@@ -37,7 +37,7 @@ def detect_cpu():
 
 def build(root, llvm, output, jobs=4, link_existing=False, cpu='auto'):
     cpu = detect_cpu() if cpu == 'auto' else cpu
-    root, llvm, output = Path(root).resolve(), Path(llvm).resolve(), Path(output).resolve()
+    root, llvm, output = Path(root).absolute(), Path(llvm).absolute(), Path(output).absolute()
     if output.exists() and any(output.iterdir()) and not link_existing:
         raise ValueError('Use a new empty output folder for a reproducible build')
     output.mkdir(parents=True, exist_ok=True)

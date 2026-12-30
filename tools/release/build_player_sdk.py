@@ -4,13 +4,13 @@ import json
 from pathlib import Path
 import sys
 import time
-sys.path.insert(0,str(Path(__file__).resolve().parent))
+sys.path.insert(0,str(Path(__file__).absolute().parent))
 from common import ROOT,clean_environment,run,sha256,within
 
 
 def build(root,llvm,out):
     started=time.monotonic()
-    root,llvm,out=map(lambda p:Path(p).resolve(),(root,llvm,out))
+    root,llvm,out=map(lambda p:Path(p).absolute(),(root,llvm,out))
     out.mkdir(parents=True,exist_ok=True)
     env=clean_environment(out,llvm)
     clang=llvm/'bin/clang.exe';link=llvm/'bin/lld-link.exe'
