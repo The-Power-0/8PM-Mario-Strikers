@@ -44,8 +44,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Dependency fetch failed" }
           python tools/release/build_release_host.py
           if ($LASTEXITCODE -ne 0) { throw "Native host build failed" }
-          python tools/release/make_release.py --check-host --host build/phase8/release-host/strikers_native.exe --host-provenance build/phase8/release-host/provenance.json
-          if ($LASTEXITCODE -ne 0) { throw "Host audit failed" }
+          python tools/release/verify_8pm_host.py build/phase8/release-host/strikers_native.exe build/phase8/release-host/provenance.json
+          if ($LASTEXITCODE -ne 0) { throw "Host source proof failed" }
       - name: Fetch pinned official game-free player release
         shell: pwsh
         run: |
@@ -112,10 +112,10 @@ jobs:
           The public-source native host has been rebuilt without game inputs. Original runtime dependencies are retained. No game data, keys, generated game DLLs or game artwork are shipped.
 
           ### Windows CI gates
-          - Eight-slot roster regression test, native host and application compilation, game-free host audit.
+          - Eight-slot roster regression test, native host and application compilation, clean-source host provenance verification.
           - Full package integrity and portable setup checks.
           - Version-pinned incremental update test with synthetic user data and modified settings.
 
-          **Beta limitation:** Live eight-phone gameplay and upstream production acceptance for the exact new host have not been run. No claim of full gameplay acceptance is made.
+          **Beta limitation:** Live eight-phone gameplay and upstream production acceptance for the exact new host have not been run. The upstream private game-image fingerprint scan is not run on clean CI (no game files present). The upstream production gates remain unchanged. No claim of full gameplay acceptance is made.
           EOF
           gh release create v0.9.4 dist/* --target "$GITHUB_SHA" --title "8PM Mario Strikers 0.9.4 — Controller Lobby Beta" --prerelease --notes-file notes.md

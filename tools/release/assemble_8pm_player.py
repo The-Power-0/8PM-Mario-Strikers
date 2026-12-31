@@ -4,7 +4,7 @@ This is not the upstream production-release pipeline: make_release.py and all
 of its acceptance gates remain unchanged. We retain the previously published
 dependency binaries, validate every upstream byte against the pinned
 archive and its manifests, and overlay only the explicitly reviewed 8PM files.
-A public-source game-free host is rebuilt and audited; no game files or generated game DLLs are used.
+A public-source game-free host is rebuilt and source-provenance checked; no game files or generated game DLLs are used.
 """
 import argparse
 import hashlib
@@ -18,7 +18,8 @@ from pathlib import Path, PurePosixPath
 import zipfile
 
 from common import ROOT, sha256
-from make_release import safe_entry, audit_host
+from make_release import safe_entry
+from verify_8pm_host import verify
 
 VERSION = '0.9.4'
 BASE_VERSION = '0.3.0'
@@ -54,7 +55,7 @@ SOURCE_OVERLAY = (*REPLACEMENTS, 'README.md', 'tools/release/host.manifest',
                   'tools/release/assemble_8pm_player.py', 'tools/release/test_8pm_package.py',
                   'tests/test_portable_install.py', 'tests/portable_root_win32.cpp',
                   'runtime/input/nnpad_sdl.c', 'runtime/input/party_slots.h', 'tests/party_slots.c',
-                  'tools/release/build_release_host.py', 'tools/release/make_8pm_update.py',
+                  'tools/release/build_release_host.py', 'tools/release/verify_8pm_host.py', 'tools/release/make_8pm_update.py',
                   'tools/release/Apply-8PM-Update.ps1', '.github/workflows/windows-player-094.yml',
                   '.github/workflows/windows-developer-tools.yml')
 
@@ -174,9 +175,9 @@ def overlay(stage, manifest, source, apps, host):
     shutil.copyfile(stage/'release-manifest.json', provenance/'upstream-release-manifest.json')
     shutil.copyfile(provenance/'source-manifest.json', provenance/'upstream-source-manifest.json')
     shutil.copyfile(apps/'app-proof.json', provenance/'8pm-app-proof.json')
-    report = audit_host(host/'strikers_native.exe', host/'provenance.json')
-    if report['game_free'] is not True:
-        fail('New host audit failed: ' + str(report['reasons']))
+    report = verify(host/'strikers_native.exe', host/'provenance.json')
+    if report['clean_source_build_verified'] is not True:
+        fail('New host source proof failed')
     shutil.copyfile(host/'strikers_native.exe', stage/'strikers_native.exe')
     shutil.copyfile(host/'provenance.json', provenance/'8pm-host-proof.json')
     dump(provenance/'8pm-host-audit.json', report)
@@ -281,7 +282,7 @@ def package(stage, output, manifest):
              'host_sha256':manifest['host_sha256'],'files':len(expected),
              'downstream_commit':manifest['downstream_commit'],
              'upstream_production_gates_rerun':False,
-             'game_free_package': 'verified upstream archive plus audited rebuilt native host and downstream overlay'}
+             'game_free_package': 'verified upstream archive plus source-verified rebuilt native host and downstream overlay'}
     print(json.dumps(proof, indent=2))
     dump(output.with_suffix('.provenance.json'), proof)
     (output.parent/'SHA256SUMS.txt').write_text(proof['archive_sha256']+'  '+output.name+'\n',encoding='ascii')
