@@ -3,10 +3,11 @@ import json
 from pathlib import Path
 import sys
 import ctypes
+import tempfile
 
 ROOT = Path(__file__).absolute().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/release'))
-from common import sha256
+from common import clean_environment, run, sha256
 
 REQUIRED = (
     'StrikersSetup.exe', 'StrikersRecomp.exe', 'strikers_native.exe',
@@ -34,8 +35,31 @@ def check(root):
                              '. Extract a complete verified 8PM player release')
 
 
+def probe_compiler(root):
+    root = Path(root)
+    llvm = root / 'toolchain/llvm'
+    sandbox = root / 'installer/sandbox'
+    sandbox.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='compiler-probe-', dir=sandbox) as directory:
+        work = Path(directory)
+        env = clean_environment(work, llvm)
+        clang, link = llvm/'bin/clang.exe', llvm/'bin/lld-link.exe'
+        if 'clang version 9.0.0' not in run([clang, '--version'], env, work):
+            raise ValueError('Expected the pinned LLVM 9.0.0 compiler')
+        source, obj, dll = work/'probe.c', work/'probe.obj', work/'probe.dll'
+        source.write_text('__declspec(dllexport) int portable_probe(void) { return 42; }\n', encoding='ascii')
+        run([clang, '-c', '-ffreestanding', '-fno-stack-protector', source, '-o', obj], env, work)
+        run([link, '/dll', '/noentry', '/nodefaultlib', '/machine:x64', '/out:'+str(dll), obj], env, work)
+        if not dll.is_file() or dll.read_bytes()[:2] != b'MZ':
+            raise ValueError('Bundled linker did not produce a Windows library')
+
+
 def main():
     check(ROOT)
+    # The exact package manifest is checked before any game input is needed.
+    from player_setup import verify_payload
+    verify_payload(ROOT)
+    probe_compiler(ROOT)
     import lz4.block
     from Crypto.Cipher import AES
     sample = b'8PM portable dependency check'
@@ -47,7 +71,9 @@ def main():
         vulkan = True
     except OSError:
         vulkan = False
-    report = {'bundled_dependencies': 'ok', 'vulkan_system_loader': vulkan,
+    report = {'bundled_dependencies': 'ok', 'package_manifest': 'ok',
+              'compiler_link_probe': 'ok', 'embedded_python': sys.version.split()[0],
+              'vulkan_system_loader': vulkan,
               'vp9_video_extensions': 'OS prerequisite; verify on destination PC'}
     (ROOT / 'installer/portable-check.json').write_text(json.dumps(report, indent=2))
     if not vulkan:
@@ -58,6 +84,6 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, ImportError) as error:
+    except (OSError, ValueError, ImportError, RuntimeError) as error:
         print('@error ' + str(error).rstrip('.') + '.', flush=True)
         raise SystemExit(1)

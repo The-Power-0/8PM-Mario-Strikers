@@ -108,6 +108,7 @@ static void write(HANDLE file,const void *data,DWORD bytes){
 }
 static void note(const std::string &s){if(log_!=INVALID_HANDLE_VALUE){write(log_,s.data(),(DWORD)s.size());write(log_,"\r\n",2);}}
 static void update(int percent,const std::wstring &s){
+    if(!window_)return;
     auto message=new std::wstring(s);
     if(!PostMessageW(window_,STATUS,percent,(LPARAM)message))delete message;
 }
@@ -242,6 +243,53 @@ static DWORD WINAPI update_worker(void*){
     if(log_!=INVALID_HANDLE_VALUE){CloseHandle(log_);log_=INVALID_HANDLE_VALUE;}
     PostMessageW(window_,FINISHED,success,0);return 0;
 }
+static std::wstring prepare_dependencies(){
+    // Keep PowerShell's first-run cache and every helper's temporary/profile
+    // paths local too, before embedded Python can construct its own block.
+    sandbox_environment();
+    // Player distributions already contain the pinned, verified cache.
+    SetEnvironmentVariableW(L"STRIKERS_OFFLINE",L"1");
+    directory(root_+L"\\installer\\cache");directory(root_+L"\\toolchain");directory(root_+L"\\toolchain\\python");
+    const std::wstring archive=root_+L"\\installer\\cache\\python-3.13.9-embed-amd64.zip";
+    if(GetFileAttributesW(archive.c_str())==INVALID_FILE_ATTRIBUTES){
+        if(GetEnvironmentVariableW(L"STRIKERS_OFFLINE",nullptr,0))throw std::runtime_error("A required cached build helper is missing; restore it and retry");
+        update(1,L"Downloading the Python build helper (about 11 MB)…");
+        download_python(archive+L".part");
+        if(hash(archive+L".part")!=PYTHON_HASH)throw std::runtime_error("Python download failed its SHA256 check");
+        if(!MoveFileExW((archive+L".part").c_str(),archive.c_str(),MOVEFILE_REPLACE_EXISTING))throw std::runtime_error("Cannot save the verified Python download");
+    }
+    if(hash(archive)!=PYTHON_HASH)throw std::runtime_error("Python archive failed its SHA256 check");
+    wchar_t system[32768];GetSystemDirectoryW(system,32768);
+    std::wstring powershell=std::wstring(system)+L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+    // Use the OS framework directly: Archive-module auto-loading depends
+    // on profile/module discovery and failed in the isolated real run.
+    std::wstring script=L"$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+        L"$zip=[IO.Compression.ZipFile]::OpenRead("+ps_literal(archive)+L"); try { foreach($entry in $zip.Entries) { "
+        L"$dest=[IO.Path]::Combine("+ps_literal(root_+L"\\toolchain\\python")+L",$entry.FullName); "
+        L"[IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$dest,$true) } } finally { $zip.Dispose() }";
+    process(powershell,L"-NoLogo -NoProfile -NonInteractive -Command "+quote(script));
+    std::wstring python=root_+L"\\toolchain\\python\\python.exe";
+    process(python,L"-I -X utf8 -B installer/bootstrap.py");
+    process(python,L"-I -X utf8 -B installer/portable_check.py");
+    return python;
+}
+// Same bundled-dependency bootstrap as normal Setup; no game inputs required.
+static int portable_check_only(){
+    try{
+        directory(root_+L"\\installer");
+        log_=CreateFileW((root_+L"\\installer\\portable-check.log").c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_ALWAYS,0,nullptr);
+        if(log_==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot save portable-check.log in this folder");
+        if(GetFileAttributesW((root_+L"\\release-manifest.json").c_str())==INVALID_FILE_ATTRIBUTES)
+            throw std::runtime_error("No verified player-release manifest");
+        prepare_dependencies();
+        note("8PM offline dependency and package check passed.");
+        CloseHandle(log_);log_=INVALID_HANDLE_VALUE;return 0;
+    }catch(const std::exception &e){
+        try{note(e.what());}catch(...){}
+        if(log_!=INVALID_HANDLE_VALUE){CloseHandle(log_);log_=INVALID_HANDLE_VALUE;}
+        return 67;
+    }
+}
 static DWORD WINAPI build(void*){
     bool success=false;
     try{
@@ -250,37 +298,11 @@ static DWORD WINAPI build(void*){
         if(log_==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot save setup.log in this folder");
         if(GetFileAttributesW((root_+L"\\release-manifest.json").c_str())==INVALID_FILE_ATTRIBUTES)
             throw std::runtime_error("No verified player-release manifest; this is a developer review build");
-        // Keep PowerShell's first-run cache and every helper's temporary/profile
-        // paths local too, before embedded Python can construct its own block.
-        sandbox_environment();
-        // Player distributions already contain the pinned, verified cache.
-        SetEnvironmentVariableW(L"STRIKERS_OFFLINE",L"1");
-        directory(root_+L"\\installer\\cache");directory(root_+L"\\toolchain");directory(root_+L"\\toolchain\\python");
         std::string request="{\"exefs\":"+json_string(selected_[0])+",\"romfs\":"+json_string(selected_[1])+"}";
         HANDLE file=CreateFileW((root_+L"\\installer\\request.json").c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);
         if(file==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot save the local file selection");
         write(file,request.data(),(DWORD)request.size());CloseHandle(file);
-        const std::wstring archive=root_+L"\\installer\\cache\\python-3.13.9-embed-amd64.zip";
-        if(GetFileAttributesW(archive.c_str())==INVALID_FILE_ATTRIBUTES){
-            if(GetEnvironmentVariableW(L"STRIKERS_OFFLINE",nullptr,0))throw std::runtime_error("A required cached build helper is missing; restore it and retry");
-            update(1,L"Downloading the Python build helper (about 11 MB)…");
-            download_python(archive+L".part");
-            if(hash(archive+L".part")!=PYTHON_HASH)throw std::runtime_error("Python download failed its SHA256 check");
-            if(!MoveFileExW((archive+L".part").c_str(),archive.c_str(),MOVEFILE_REPLACE_EXISTING))throw std::runtime_error("Cannot save the verified Python download");
-        }
-        if(hash(archive)!=PYTHON_HASH)throw std::runtime_error("Python archive failed its SHA256 check");
-        wchar_t system[32768];GetSystemDirectoryW(system,32768);
-        std::wstring powershell=std::wstring(system)+L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-        // Use the OS framework directly: Archive-module auto-loading depends
-        // on profile/module discovery and failed in the isolated real run.
-        std::wstring script=L"$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; "
-            L"$zip=[IO.Compression.ZipFile]::OpenRead("+ps_literal(archive)+L"); try { foreach($entry in $zip.Entries) { "
-            L"$dest=[IO.Path]::Combine("+ps_literal(root_+L"\\toolchain\\python")+L",$entry.FullName); "
-            L"[IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$dest,$true) } } finally { $zip.Dispose() }";
-        process(powershell,L"-NoLogo -NoProfile -NonInteractive -Command "+quote(script));
-        std::wstring python=root_+L"\\toolchain\\python\\python.exe";
-        process(python,L"-I -X utf8 -B installer/bootstrap.py");
-        process(python,L"-I -X utf8 -B installer/portable_check.py");
+        std::wstring python=prepare_dependencies();
         process(python,L"-I -X utf8 -B installer/player_setup.py");success=true;
     }catch(const std::exception &e){error_=wide(e.what());if(error_.empty()||error_.back()!=L'.')error_+=L'.';try{note(utf8(error_));}catch(...){}}
     if(log_!=INVALID_HANDLE_VALUE){CloseHandle(log_);log_=INVALID_HANDLE_VALUE;}
@@ -403,7 +425,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
     root_=portable_root_.path;
     int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if(argc>=2&&!wcscmp(argv[argc-1],L"--folders")){folders_=true;rows_=2;argc--;}
-    try{if(argc==3&&!wcscmp(argv[1],L"--self-test"))gui_test::load(argv[2]);
+    bool portable_check=argc==2&&!wcscmp(argv[1],L"--portable-check");
+    try{if(portable_check){}
+        else if(argc==3&&!wcscmp(argv[1],L"--self-test"))gui_test::load(argv[2]);
         else if(argc==2&&!wcscmp(argv[1],L"--update"))update_mode_=true;
         else if(argc!=1)return 64;}
     catch(...){LocalFree(argv);return 64;}LocalFree(argv);
@@ -411,6 +435,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
     job.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if(!children_||!SetInformationJobObject(children_,JobObjectExtendedLimitInformation,&job,sizeof job))return 65;
     SetEnvironmentVariableW(L"PYTHONDONTWRITEBYTECODE",L"1");
+    if(portable_check){int result=portable_check_only();CloseHandle(children_);return result;}
     if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE)))return 66;    // for the folder picker
     INITCOMMONCONTROLSEX cc={sizeof cc,ICC_PROGRESS_CLASS};InitCommonControlsEx(&cc);
     WNDCLASSEXW cls={sizeof cls};cls.lpfnWndProc=messages;cls.hInstance=instance;cls.lpszClassName=L"StrikersPlayerSetup";

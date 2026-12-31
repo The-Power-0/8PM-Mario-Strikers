@@ -47,8 +47,11 @@ def verify_payload(root):
         raise ValueError('This host has not passed the game-free release check')
     for name,digest in manifest['files'].items():
         # The organizer's strikers.ini replaces this one, and F1 rewrites it. It is settings, not a program file.
-        if name!='strikers.ini' and sha256(within(root,root/name))!=digest:
-            raise ValueError('A setup file is missing or damaged; extract a fresh copy')
+        if name=='strikers.ini':
+            continue
+        path=within(root,root/name)
+        if not path.is_file() or sha256(path)!=digest:
+            raise ValueError('A setup file is missing or damaged: '+name+'; extract a fresh copy')
 
 
 def main():

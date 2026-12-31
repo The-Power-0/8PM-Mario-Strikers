@@ -14,7 +14,7 @@ Keep `userdata/` (saves and controller settings), `strikers.ini`, `cache/`, `bui
 
 ## Long paths
 
-Setup, launcher, and host declare Win32 long-path awareness. For local paths over 100 characters or with non-ASCII characters, setup and launcher allocate a temporary free DOS drive letter in the current Windows logon session. This keeps legacy compiler and archive helper paths short without changing global long-path settings, requiring admin rights, or saving a drive letter in the installation. Each process releases its own exact mapping when it exits normally. An abrupt termination may leave a session-local alias until sign-out. A free letter (D–Z) is required for this fallback. Network/UNC paths, paths Windows Explorer cannot extract or launch from, and filesystem component limits are not guaranteed.
+The fork setup and launcher declare Win32 long-path awareness. The 0.9.2 beta keeps the official upstream game-free host unchanged; its runtime paths use the launcher's short-path mapping. For local paths over 100 characters or with non-ASCII characters, setup and launcher allocate a temporary free DOS drive letter in the current Windows logon session. This keeps legacy compiler and archive helper paths short without changing global long-path settings, requiring admin rights, or saving a drive letter in the installation. Each process releases its own exact mapping when it exits normally. An abrupt termination may leave a session-local alias until sign-out. A free letter (D–Z) is required for this fallback. Network/UNC paths, paths Windows Explorer cannot extract or launch from, and filesystem component limits are not guaranteed.
 
 ## Dependencies
 
@@ -28,4 +28,6 @@ No remote update source is configured for this fork. The signed updater can stil
 
 Game-free checks: `python -m unittest discover -s tests -p test_portable_install.py`. With the MSVC developer command prompt, compile and run `cl /nologo /EHsc /std:c++17 /utf-8 tests\\portable_root_win32.cpp user32.lib`, then `portable_root_win32.exe` to exercise temporary drive allocation against a synthetic deep folder (no game files needed).
 
-This is source-level work. Test a real built player package on Windows, including offline setup from a deep path, movement to another drive, save/controller preservation, and older-CPU rebuild, before calling a release production-ready. A game boot is not part of the game-free source tests.
+0.9.2 uses the unchanged official upstream 0.3.0 Windows game-free host and dependency bundle, with an audited downstream setup/source overlay. The Windows CI workflow gates the beta on native compilation, archive/manifest integrity, and native offline dependency checks from a deep path and after relocation. Full game compilation, save/controller preservation in gameplay, and older-CPU rebuild still require a user-supplied copy and separate testing. The upstream production acceptance gates are unchanged and are not represented as passed by this downstream beta.
+
+Run `StrikersSetup.exe --portable-check` to bootstrap and validate the offline dependencies, verify the package manifest, and compile/link a synthetic fixture without selecting game files. The result is recorded in `installer/portable-check.log` and `installer/portable-check.json`.

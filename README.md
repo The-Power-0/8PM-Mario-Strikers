@@ -64,8 +64,8 @@ appear here only to say which game this project works with.
 
 ## Players
 
-Download the newest `StrikersRecomp-<version>-windows-x64.zip` from
-[Releases](https://github.com/MTG9T4/strikers-recomp/releases), extract all of it to a folder you can write to, and open
+Download the newest complete 8PM Windows x64 ZIP from
+[8PM Releases](https://github.com/The-Power-0/8PM-Mario-Strikers/releases), extract all of it to a folder you can write to, and open
 `StrikersSetup.exe`. The ZIP holds the setup, the launcher, the runtime and the build tools; it contains nothing of the
 game. Setup builds the game on your PC from your own ExeFS and RomFS (a first build takes 10 to 60 minutes). The
 programs are not code-signed, so Windows SmartScreen may say it protected your PC: choose **More info**, then **Run
