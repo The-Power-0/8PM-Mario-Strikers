@@ -7,6 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).absolute().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/release'))
+sys.path.insert(0, str(ROOT / 'installer'))
 from common import clean_environment, run, sha256
 
 REQUIRED = (
