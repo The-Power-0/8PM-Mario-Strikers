@@ -29,7 +29,7 @@ def inspect(root):
 def run_check(root):
     exe = root/'StrikersSetup.exe'
     try:
-        result = subprocess.run([str(exe),'--portable-check'], cwd=Path.cwd(), timeout=420)
+        result = subprocess.run([str(exe),'--portable-check'], executable=str(exe), cwd=Path.cwd(), timeout=420)
         if result.returncode:
             raise RuntimeError('Portable check exited '+str(result.returncode))
         return inspect(root)
