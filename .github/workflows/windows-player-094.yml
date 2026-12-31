@@ -40,7 +40,7 @@ jobs:
         run: |
           python -c "import sys,subprocess,pathlib; sys.path.insert(0,'tools/audit'); from build_runtime import msvc_environment; e=msvc_environment(); cl=pathlib.Path(e['VCToolsInstallDir'])/'bin/Hostx64/x64/cl.exe'; subprocess.run([str(cl),'/nologo','/std:c11','/MT','tests/party_slots.c','/Fe:party_slots.exe'],env=e,check=True); subprocess.run([str(pathlib.Path('party_slots.exe').absolute())],check=True)"
           if ($LASTEXITCODE -ne 0) { throw "Roster tests failed" }
-          python scripts/fetch_deps.py sdl3 vulkan-headers glslang imgui libzt opus
+          python scripts/fetch_deps.py sdl3 vulkan-headers glslang imgui libzt
           if ($LASTEXITCODE -ne 0) { throw "Dependency fetch failed" }
           python tools/release/build_release_host.py
           if ($LASTEXITCODE -ne 0) { throw "Native host build failed" }
