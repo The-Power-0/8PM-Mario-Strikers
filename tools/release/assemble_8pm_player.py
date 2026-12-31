@@ -20,7 +20,7 @@ import zipfile
 from common import ROOT, sha256
 from make_release import safe_entry
 
-VERSION = '0.9.2'
+VERSION = '0.9.3'
 BASE_VERSION = '0.3.0'
 BASE_COMMIT = '34a5d6512b913e5016c64bc7a361ec383a0967b7'
 BASE_URL = 'https://github.com/MTG9T4/strikers-recomp/releases/download/v0.3.0/StrikersRecomp-0.3.0-windows-x64.zip'
@@ -31,7 +31,7 @@ APPS = ('StrikersSetup.exe', 'StrikersRecomp.exe')
 REPLACEMENTS = (
     'installer/setup_win32.cpp', 'installer/StrikersSetup.manifest',
     'installer/player_setup.py', 'installer/bootstrap.py', 'installer/update.py',
-    'installer/warmup.py', 'installer/game_files.py', 'installer/portable_check.py',
+    'installer/warmup.py', 'installer/game_files.py', 'installer/portable_check.py', 'installer/destination_install.py',
     'tools/release/crash_launcher.cpp', 'tools/release/portable_root.h',
     'tools/release/launcher.manifest', 'tools/release/build_apps.py',
     'tools/release/build_player.py', 'tools/release/build_player_sdk.py',
@@ -40,7 +40,7 @@ REPLACEMENTS = (
     'docs/PLAYING.md', 'docs/8PM-PORTABLE.md',
 )
 NEW_FILES = {
-    'installer/portable_check.py', 'tools/release/portable_root.h',
+    'installer/portable_check.py', 'installer/destination_install.py', 'tools/release/portable_root.h',
     'tools/release/launcher.manifest', 'docs/8PM-PORTABLE.md',
 }
 # These are build inputs used by the local player setup. If upstream packaged
@@ -53,7 +53,7 @@ RUNTIME_SOURCE = {
 SOURCE_OVERLAY = (*REPLACEMENTS, 'README.md', 'tools/release/host.manifest',
                   'tools/release/assemble_8pm_player.py', 'tools/release/test_8pm_package.py',
                   'tests/test_portable_install.py', 'tests/portable_root_win32.cpp',
-                  '.github/workflows/windows-player-092.yml',
+                  '.github/workflows/windows-player-093.yml',
                   '.github/workflows/windows-developer-tools.yml')
 
 

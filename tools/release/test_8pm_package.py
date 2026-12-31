@@ -47,8 +47,27 @@ def main(archive, proof):
         first = Path(tmp)/('a'*65)/('b'*65)/('c'*65)/'8PM Mario Strikers'
         root = Path(extended(first))
         root.mkdir(parents=True)
+        seed = Path(tmp)/'extracted source'
+        seed.mkdir()
         with zipfile.ZipFile(archive) as z:
-            z.extractall(root)
+            z.extractall(seed)
+        exe = seed/'StrikersSetup.exe'
+        # Exercise the exact native destination-copy path and dependency setup, with no game inputs.
+        result = subprocess.run([str(exe),'--portable-check-to',str(first)], executable=str(exe), cwd=Path.cwd(), timeout=600)
+        assert result.returncode == 0, f'Destination install preflight exited {result.returncode}'
+        inspect(root)
+        assert not (seed/'strikers_game.dll').exists()
+        assert not (seed/'installer/request.json').exists()
+        # A nonempty destination must be refused, leaving existing content unchanged.
+        occupied = Path(tmp)/'occupied'
+        occupied.mkdir()
+        marker = occupied/'keep.txt'; marker.write_text('keep')
+        result = subprocess.run([str(exe),'--portable-check-to',str(occupied)], executable=str(exe), cwd=Path.cwd(), timeout=420)
+        assert result.returncode != 0 and marker.read_text() == 'keep' and list(occupied.iterdir()) == [marker]
+        # A destination inside the source must also be refused.
+        nested = seed/'nested'; nested.mkdir()
+        result = subprocess.run([str(exe),'--portable-check-to',str(nested)], executable=str(exe), cwd=Path.cwd(), timeout=420)
+        assert result.returncode != 0 and not list(nested.iterdir())
         print('Running native offline preflight at path length',len(str(first)),flush=True)
         before = run_check(root)
         # Same completed dependency installation, different actual location,
@@ -57,7 +76,7 @@ def main(archive, proof):
         root.rename(second)
         print('Running native offline preflight after relocation',flush=True)
         after = run_check(second)
-        output = {'deep_path_length':len(str(first)),'deep_path_preflight':before,
+        output = {'deep_path_length':len(str(first)),'deep_path_preflight':before,'destination_copy':'ok','nonempty_destination_refused':True,'nested_destination_refused':True,
                   'relocated_preflight':after,'game_inputs_used':False,
                   'gameplay_acceptance':'not run'}
         proof.write_text(json.dumps(output,indent=2),encoding='utf-8')

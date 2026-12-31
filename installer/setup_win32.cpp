@@ -21,23 +21,24 @@ static HWND window_, paths_[3], status_, progress_, start_;
 static HFONT font_;
 static bool active_;
 static std::wstring root_, selected_[3];
-static portable::Root portable_root_;
+static portable::Root portable_root_, destination_root_;
 // The game comes from the ExeFS and RomFS folders the player extracted from their own Switch (installer/game_files.py).
 static bool folders_=true;
-static int rows_=2;               // the chosen paths: ExeFS and RomFS folders
+static int rows_=3;               // ExeFS, RomFS, and installation destination
 // Wine and Proton (Linux, Steam Deck): ntdll exports wine_get_version.
 static bool under_wine(){
     HMODULE ntdll=GetModuleHandleW(L"ntdll.dll");
     return ntdll&&GetProcAddress(ntdll,"wine_get_version");
 }
-static bool pick_folder(HWND owner,std::wstring &out){
+static bool pick_folder(HWND owner,std::wstring &out,bool destination=false){
     IFileOpenDialog *dialog=nullptr;bool ok=false;
     if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return false;
     DWORD options=0;dialog->GetOptions(&options);
     // Wine's folder picker lists folders only, so an ExeFS or RomFS folder looks empty and players thought their files
     // were missing (RecompLauncher report, Proton on Zorin OS, 2026-12-03). Under Wine the picker shows the files and the
     // player picks any file inside the folder; the folder is the one that file is in.
-    const bool files=under_wine();
+    const bool files=under_wine()&&!destination;
+    if(destination)dialog->SetTitle(L"Choose or create an empty installation folder");
     options|=FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_NOCHANGEDIR|FOS_DONTADDTORECENT;
     if(files){
         options|=FOS_FILEMUSTEXIST;
@@ -194,10 +195,10 @@ static std::wstring resolved(const std::wstring &path,bool folder){
     wchar_t result[32768];DWORD n=GetFinalPathNameByHandleW(file,result,32768,FILE_NAME_NORMALIZED);
     CloseHandle(file);if(!n||n>=32768)throw std::runtime_error("Cannot resolve selected path");return result;
 }
-static bool readonly_inputs(){
-    std::wstring root=resolved(portable_root_.physical,true);
+static bool readonly_inputs(const std::wstring &folder){
+    std::wstring root=resolved(folder,true);
     if(root.back()!=L'\\')root+=L'\\';
-    for(int i=0;i<rows_;i++){const auto &file=selected_[i];
+    for(int i=0;i<2;i++){const auto &file=selected_[i];
         if(file.empty()||GetFileAttributesW(file.c_str())==INVALID_FILE_ATTRIBUTES)continue;
         std::wstring actual=resolved(file,folders_);
         if(folders_&&!_wcsnicmp(root.c_str(),(actual+L"\\").c_str(),actual.size()+1))return false;   // the folder holds this one
@@ -273,6 +274,23 @@ static std::wstring prepare_dependencies(){
     process(python,L"-I -X utf8 -B installer/portable_check.py");
     return python;
 }
+static void prepare_destination(){
+    if(portable::same_folder(root_,selected_[2]))return;
+    destination_root_.close();root_=portable_root_.path;
+    if(portable::same_folder(root_,selected_[2]))return;
+    DWORD attrs=GetFileAttributesW(portable::extended(selected_[2]).c_str());
+    if(attrs==INVALID_FILE_ATTRIBUTES||!(attrs&FILE_ATTRIBUTE_DIRECTORY)||(attrs&FILE_ATTRIBUTE_REPARSE_POINT))
+        throw std::runtime_error("Choose an existing local installation folder without links or junctions");
+    if(!destination_root_.open(selected_[2]))throw std::runtime_error("Cannot open the destination or reserve a short path");
+    update(1,L"Checking and copying the portable package to your chosen folder…");
+    // Source tools bootstrap only the installer; copy manifest-listed files, never generated game data or saves.
+    log_=CreateFileW((root_+L"\\installer\\destination-copy.log").c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_ALWAYS,0,nullptr);
+    if(log_==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot write the destination copy log in the extracted folder");
+    std::wstring python=prepare_dependencies();
+    process(python,L"-I -X utf8 -B installer/destination_install.py "+quote(destination_root_.physical));
+    CloseHandle(log_);log_=INVALID_HANDLE_VALUE;
+    root_=destination_root_.path;
+}
 // Same bundled-dependency bootstrap as normal Setup; no game inputs required.
 static int portable_check_only(){
     try{
@@ -293,6 +311,7 @@ static int portable_check_only(){
 static DWORD WINAPI build(void*){
     bool success=false;
     try{
+        prepare_destination();
         directory(root_+L"\\installer");
         log_=CreateFileW((root_+L"\\installer\\setup.log").c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_ALWAYS,0,nullptr);
         if(log_==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot save setup.log in this folder");
@@ -360,29 +379,29 @@ static LRESULT CALLBACK messages(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         }
         control(L"STATIC",L"Build your own PC copy",24,20,650,30,0);
         const wchar_t *intro=L"Choose the folders you extracted from your own Switch with update 1.3.2. They stay\nunchanged. Your game stays on this PC and is never uploaded.";
-        const wchar_t *labels[3]={L"ExeFS folder — main, main.npdm, sdk… of update 1.3.2",L"RomFS folder — the game's data with update 1.3.2 applied",L""};
+        const wchar_t *labels[3]={L"ExeFS folder — main, main.npdm, sdk… of update 1.3.2",L"RomFS folder — the game's data with update 1.3.2 applied",L"Install to — choose or create an empty folder"};
         control(L"STATIC",intro,24,58,650,50,0);
         for(int i=0;i<rows_;i++){
             control(L"STATIC",labels[i],24,124+i*65,650,24,0);
-            paths_[i]=control(L"EDIT",L"",24,150+i*65,540,26,WS_BORDER|ES_AUTOHSCROLL|ES_READONLY);
+            paths_[i]=control(L"EDIT",i==2?selected_[2].c_str():L"",24,150+i*65,540,26,WS_BORDER|ES_AUTOHSCROLL|ES_READONLY);
             control(L"BUTTON",L"Choose…",575,148+i*65,100,29,BS_PUSHBUTTON,100+i);
         }
         status_=control(L"STATIC",L"Allow 10–60 minutes or longer and at least 20 GB free space.",24,345,650,48,0);
         progress_=control(PROGRESS_CLASSW,L"",24,400,650,19,0);SendMessageW(progress_,PBM_SETRANGE32,0,100);
         start_=control(L"BUTTON",L"Check files and build",445,438,230,32,BS_DEFPUSHBUTTON,103);
-        control(L"STATIC",L"Everything is kept in this folder.",24,444,400,25,0);
+        control(L"STATIC",L"Everything stays in the selected folder.",24,444,400,25,0);
         return 0;
     }
     if(msg==WM_COMMAND&&LOWORD(wp)>=100&&LOWORD(wp)<100+rows_){
         int i=LOWORD(wp)-100;std::wstring chosen;
         if(gui_test::enabled&&!injected_.empty()){selected_[i]=injected_;injected_.clear();SetWindowTextW(paths_[i],selected_[i].c_str());return 0;}
-        if(folders_){if(pick_folder(h,chosen)){selected_[i]=chosen;SetWindowTextW(paths_[i],chosen.c_str());}return 0;}
+        if(folders_){if(pick_folder(h,chosen,i==2)){selected_[i]=chosen;SetWindowTextW(paths_[i],chosen.c_str());}return 0;}
         return 0;
     }
     if(msg==WM_COMMAND&&LOWORD(wp)==103&&!active_){
-        try{if(!readonly_inputs()){SetWindowTextW(status_,L"Choose your originals outside the installer, build, toolchain and userdata folders.");return 0;}}
+        try{if(!readonly_inputs(portable_root_.physical)||!readonly_inputs(selected_[2])){SetWindowTextW(status_,L"Choose your originals outside the installer, build, toolchain and userdata folders.");return 0;}}
         catch(...){SetWindowTextW(status_,L"The selected files could not be read; choose them again.");return 0;}
-        std::wstring missing=L"Choose your extracted ExeFS and RomFS folders.";
+        std::wstring missing=L"Choose your extracted ExeFS and RomFS folders and installation destination.";
         for(int i=0;i<rows_;i++){const auto &p=selected_[i];DWORD a=p.empty()?INVALID_FILE_ATTRIBUTES:GetFileAttributesW(p.c_str());
             if(a!=INVALID_FILE_ATTRIBUTES&&(!folders_||(a&FILE_ATTRIBUTE_DIRECTORY)))continue;
             SetWindowTextW(status_,missing.c_str());
@@ -410,7 +429,7 @@ static LRESULT CALLBACK messages(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             // Updated: the launcher again, which now plays (it finds nothing newer).
             if(portable::handoff(portable_root_.physical,L"StrikersRecomp.exe",L"")){DestroyWindow(h);return 0;}
         }
-        const wchar_t *text=wp?(update_mode_?L"Updated! Open Strikers Recomp to play.":L"Ready! Open Strikers Recomp in this folder to play."):error_.c_str();
+        const wchar_t *text=wp?(update_mode_?L"Updated! Open Strikers Recomp to play.":L"Ready! Open StrikersRecomp.exe in the selected installation folder."):error_.c_str();
         SetWindowTextW(status_,text);if(wp)SendMessageW(progress_,PBM_SETPOS,100,0);
         // The script captures the final state on its next timer turn, after
         // control enable/paint messages have run; no synchronous stale image.
@@ -423,9 +442,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     if(!portable::open_or_report(portable_root_,portable::module_folder()))return 1;
     root_=portable_root_.path;
+    selected_[2]=portable_root_.physical;
     int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
-    if(argc>=2&&!wcscmp(argv[argc-1],L"--folders")){folders_=true;rows_=2;argc--;}
-    bool portable_check=argc==2&&!wcscmp(argv[1],L"--portable-check");
+    if(argc>=2&&!wcscmp(argv[argc-1],L"--folders")){folders_=true;rows_=3;argc--;}
+    bool copy_check=argc==3&&!wcscmp(argv[1],L"--portable-check-to");
+    bool portable_check=copy_check||(argc==2&&!wcscmp(argv[1],L"--portable-check"));
+    if(copy_check)selected_[2]=argv[2];
     try{if(portable_check){}
         else if(argc==3&&!wcscmp(argv[1],L"--self-test"))gui_test::load(argv[2]);
         else if(argc==2&&!wcscmp(argv[1],L"--update"))update_mode_=true;
@@ -435,7 +457,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
     job.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if(!children_||!SetInformationJobObject(children_,JobObjectExtendedLimitInformation,&job,sizeof job))return 65;
     SetEnvironmentVariableW(L"PYTHONDONTWRITEBYTECODE",L"1");
-    if(portable_check){int result=portable_check_only();CloseHandle(children_);return result;}
+    if(portable_check){int result=67;try{if(copy_check)prepare_destination();result=portable_check_only();}catch(...){result=67;if(log_!=INVALID_HANDLE_VALUE){CloseHandle(log_);log_=INVALID_HANDLE_VALUE;}}CloseHandle(children_);return result;}
     if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE)))return 66;    // for the folder picker
     INITCOMMONCONTROLSEX cc={sizeof cc,ICC_PROGRESS_CLASS};InitCommonControlsEx(&cc);
     WNDCLASSEXW cls={sizeof cls};cls.lpfnWndProc=messages;cls.hInstance=instance;cls.lpszClassName=L"StrikersPlayerSetup";

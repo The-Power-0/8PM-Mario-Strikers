@@ -12,12 +12,12 @@ to, such as a folder in Documents. Do not run Setup from inside the ZIP.
    applied. Copy both folders to your PC. This project reads no game package
    and no console key, decrypts nothing, and supplies no game files. Put the
    game's icon_AmericanEnglish.dat (from its control data) next to them for
-   the game's own icon. Open StrikersSetup.exe and choose the two folders.
+   the game's own icon. Open StrikersSetup.exe and choose the two folders, then select your installation folder (current folder or a separate empty local folder).
 2. Choose Check files and build. Keep the PC on. Setup takes about 10 minutes,
    and can take longer on a slower PC. It also prepares your graphics, so your
    first match runs smoothly. The complete release includes offline build tools. Your game files are
    never uploaded. Their originals are read-only.
-3. When ready, open StrikersRecomp.exe in this folder. Close the game and
+3. When ready, open StrikersRecomp.exe in the selected installation folder. Close the game and
    setup before moving or copying the complete installation folder. Open the
    executable at its new location; never use an old absolute shortcut.
    The first launch prepares graphics. The game window shows Preparing

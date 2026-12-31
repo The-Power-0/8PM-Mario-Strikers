@@ -26,7 +26,7 @@ Extract the whole ZIP to a folder you can write to, such as
 `Documents\Strikers Recomp`. Open `StrikersSetup.exe` (the programs are not
 code-signed: if Windows SmartScreen stops it, choose **More info**, then **Run
 anyway**). Choose the two folders
-and press **Check files and build**. Do not open the ZIP and run Setup from
+and choose the installation destination (the extracted folder or another empty local folder), then press **Check files and build**. Do not open the ZIP and run Setup from
 inside it. Keep the PC awake until Setup finishes. Setup copies the game's data
 into its own folder as independent copies, so you may move your extracted folders afterwards.
 
@@ -43,7 +43,7 @@ a driver update. Keep the `cache` folder so launches can reuse that work.
 
 ## First launch
 
-Open **StrikersRecomp.exe** in the extracted folder. With the game and setup
+Open **StrikersRecomp.exe** in the selected installation folder. With the game and setup
 closed, you can move the entire folder to a new local location or drive and
 open that executable there. No absolute shortcut is created. See
 [8PM portable installation](8PM-PORTABLE.md) for deep paths and dependency limitations.
