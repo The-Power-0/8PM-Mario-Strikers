@@ -2,9 +2,9 @@
 
 This is not the upstream production-release pipeline: make_release.py and all
 of its acceptance gates remain unchanged. We retain the previously published
-host and dependency binaries, validate every upstream byte against the pinned
+dependency binaries, validate every upstream byte against the pinned
 archive and its manifests, and overlay only the explicitly reviewed 8PM files.
-No game files, generated game DLLs, or new host are downloaded or built.
+A public-source game-free host is rebuilt and audited; no game files or generated game DLLs are used.
 """
 import argparse
 import hashlib
@@ -18,16 +18,16 @@ from pathlib import Path, PurePosixPath
 import zipfile
 
 from common import ROOT, sha256
-from make_release import safe_entry
+from make_release import safe_entry, audit_host
 
-VERSION = '0.9.3'
+VERSION = '0.9.4'
 BASE_VERSION = '0.3.0'
 BASE_COMMIT = '34a5d6512b913e5016c64bc7a361ec383a0967b7'
 BASE_URL = 'https://github.com/MTG9T4/strikers-recomp/releases/download/v0.3.0/StrikersRecomp-0.3.0-windows-x64.zip'
 BASE_SHA256 = 'a7a930c3d9eca4b0f8bd96182f4629984d739b9fa3f01074edfa5055889cb0d0'
 APPS = ('StrikersSetup.exe', 'StrikersRecomp.exe')
 # Only these shipped source files change. The original host and libraries
-# remain exactly the upstream release bytes; do not substitute developer hosts.
+# dependency libraries remain exactly the upstream release bytes.
 REPLACEMENTS = (
     'installer/setup_win32.cpp', 'installer/StrikersSetup.manifest',
     'installer/player_setup.py', 'installer/bootstrap.py', 'installer/update.py',
@@ -53,7 +53,9 @@ RUNTIME_SOURCE = {
 SOURCE_OVERLAY = (*REPLACEMENTS, 'README.md', 'tools/release/host.manifest',
                   'tools/release/assemble_8pm_player.py', 'tools/release/test_8pm_package.py',
                   'tests/test_portable_install.py', 'tests/portable_root_win32.cpp',
-                  '.github/workflows/windows-player-093.yml',
+                  'runtime/input/nnpad_sdl.c', 'runtime/input/party_slots.h', 'tests/party_slots.c',
+                  'tools/release/build_release_host.py', 'tools/release/make_8pm_update.py',
+                  'tools/release/Apply-8PM-Update.ps1', '.github/workflows/windows-player-094.yml',
                   '.github/workflows/windows-developer-tools.yml')
 
 
@@ -141,7 +143,7 @@ def verify_runtime_compatibility(stage):
             fail('Upstream player source differs from fork base; review before overlay: ' + name)
 
 
-def overlay(stage, manifest, source, apps):
+def overlay(stage, manifest, source, apps, host):
     verify_runtime_compatibility(stage)
     original = dict(manifest['files'])
     proof = read_json(apps/'app-proof.json')
@@ -172,6 +174,12 @@ def overlay(stage, manifest, source, apps):
     shutil.copyfile(stage/'release-manifest.json', provenance/'upstream-release-manifest.json')
     shutil.copyfile(provenance/'source-manifest.json', provenance/'upstream-source-manifest.json')
     shutil.copyfile(apps/'app-proof.json', provenance/'8pm-app-proof.json')
+    report = audit_host(host/'strikers_native.exe', host/'provenance.json')
+    if report['game_free'] is not True:
+        fail('New host audit failed: ' + str(report['reasons']))
+    shutil.copyfile(host/'strikers_native.exe', stage/'strikers_native.exe')
+    shutil.copyfile(host/'provenance.json', provenance/'8pm-host-proof.json')
+    dump(provenance/'8pm-host-audit.json', report)
     commit = subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     overlay_file = provenance/'8pm-fork-overlay.tar'
     with tarfile.open(overlay_file, 'w', format=tarfile.PAX_FORMAT) as tf:
@@ -183,21 +191,22 @@ def overlay(stage, manifest, source, apps):
             tf.addfile(info, io.BytesIO(data))
     (provenance/'BUILD-8PM.txt').write_text(
         '8PM downstream beta '+VERSION+'\n'
-        'Host, runtime DLLs, LLVM and dependencies: exact upstream '+BASE_VERSION+' release bytes.\n'
+        'Runtime DLLs, LLVM and dependencies: exact upstream '+BASE_VERSION+' release bytes.\n'
         'Use the upstream BUILD-SOURCE.txt and original source manifest for those components.\n'
-        'For the fork setup, launcher and local build tools, apply 8pm-fork-overlay.tar after the upstream working-tree overlay.\n'
+        'For the fork host, setup, launcher and local build tools, apply 8pm-fork-overlay.tar after the upstream working-tree overlay.\n'
         'Fork commit: '+commit+'\n'
         'Native app build command: python tools/release/build_apps.py (MSVC 2022, Python/Pillow).\n'
-        'No new host or game DLL is distributed. The upstream production acceptance gates have not been rerun on the downstream package.\n',
+        'Rebuilt public-source host: python tools/release/build_release_host.py (fetch pinned SDL3, Vulkan-Headers, glslang, imgui first). No game DLL is distributed. The upstream production acceptance gates have not been rerun.\n',
         encoding='utf-8')
     source['upstream_release_sha256'] = BASE_SHA256
     source['downstream_commit'] = commit
-    source['downstream_binary_changes'] = list(APPS)
+    source['downstream_binary_changes'] = [*APPS, 'strikers_native.exe']
+    source['host_sha256'] = report['sha256']
     source['downstream_overlay'] = '8pm-fork-overlay.tar'
-    for name in ('8pm-fork-overlay.tar','upstream-release-manifest.json','upstream-source-manifest.json','8pm-app-proof.json','BUILD-8PM.txt'):
+    for name in ('8pm-fork-overlay.tar','upstream-release-manifest.json','upstream-source-manifest.json','8pm-app-proof.json','8pm-host-proof.json','8pm-host-audit.json','BUILD-8PM.txt'):
         source['files'][name] = sha256(provenance/name)
     source['archives']['8pm-fork-overlay.tar'] = {'sha256': source['files']['8pm-fork-overlay.tar'], 'source': True}
-    for name in APPS:
+    for name in (*APPS, 'strikers_native.exe'):
         source['binary_sha256'][name] = sha256(stage/name)
     dump(provenance/'source-manifest.json', source)
     (stage/'8PM-BETA.txt').write_text(
@@ -205,7 +214,7 @@ def overlay(stage, manifest, source, apps):
         'The only game-specific input required is your own extracted game files for update 1.3.2.\n'
         'Run StrikersSetup.exe and choose the two local folders, then StrikersRecomp.exe.\n'
         'Compatible Windows, Vulkan graphics drivers and Windows media codecs remain system prerequisites.\n'
-        'The unchanged game-free upstream host and all bundled runtime/dependency files are retained.\n'
+        'Rebuilt game-free host with startup controller assignment; original runtime/dependency DLLs retained.\n'
         'The fork setup/launcher and offline packaging are validated separately; full gameplay acceptance has not been rerun.\n'
         'No generated game DLLs, game files, keys or game artwork are shipped.\n'
         'Optional dependency-only diagnostic: StrikersSetup.exe --portable-check (no game required).\n',
@@ -220,7 +229,7 @@ def overlay(stage, manifest, source, apps):
     # Explicitly confirm all original immutable binaries, dependency files,
     # and original corresponding-source files survived unchanged.
     for name,digest in original.items():
-        if name in APPS or name in REPLACEMENTS or name in ('strikers.ini','README-PLAYERS.txt','corresponding-source/source-manifest.json'):
+        if name in (*APPS, 'strikers_native.exe') or name in REPLACEMENTS or name in ('strikers.ini','README-PLAYERS.txt','corresponding-source/source-manifest.json'):
             continue
         if files.get(name) != digest:
             fail('Unexpected change to retained upstream file: '+name)
@@ -239,10 +248,10 @@ def overlay(stage, manifest, source, apps):
                  'toolchain/llvm/bin/clang.exe','toolchain/llvm/bin/lld-link.exe'):
         if name not in files:
             fail('Required portable runtime file missing: '+name)
-    final = dict(manifest, version=VERSION, files=files, candidate_only=True,
+    final = dict(manifest, version=VERSION, files=files, candidate_only=True, host_sha256=report['sha256'],
                  downstream_beta=True, downstream_commit=commit,
                  upstream_player_release={'version':BASE_VERSION,'url':BASE_URL,'sha256':BASE_SHA256,
-                                          'unchanged_host_sha256':manifest['host_sha256']},
+                                          'original_host_sha256':manifest['host_sha256']},
                  downstream_acceptance='Game-free package checks only; upstream exact-binary gameplay acceptance not rerun')
     dump(stage/'release-manifest.json', final)
     return final
@@ -272,7 +281,7 @@ def package(stage, output, manifest):
              'host_sha256':manifest['host_sha256'],'files':len(expected),
              'downstream_commit':manifest['downstream_commit'],
              'upstream_production_gates_rerun':False,
-             'game_free_package': 'verified upstream archive plus reviewed setup/source-only overlay'}
+             'game_free_package': 'verified upstream archive plus audited rebuilt native host and downstream overlay'}
     print(json.dumps(proof, indent=2))
     dump(output.with_suffix('.provenance.json'), proof)
     (output.parent/'SHA256SUMS.txt').write_text(proof['archive_sha256']+'  '+output.name+'\n',encoding='ascii')
@@ -284,7 +293,8 @@ if __name__ == '__main__':
     p.add_argument('--stage',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--apps',type=Path,default=ROOT/'build/phase8/apps')
+    p.add_argument('--host',type=Path,default=ROOT/'build/phase8/release-host')
     a=p.parse_args()
     base,source=verified_base(a.base,a.stage)
-    final=overlay(a.stage,base,source,a.apps)
+    final=overlay(a.stage,base,source,a.apps,a.host)
     package(a.stage,a.output,final)

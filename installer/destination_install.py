@@ -25,8 +25,8 @@ def install(source, destination):
         raise ValueError('The installation destination is not empty; use a new empty folder or run setup inside the existing installation')
     manifest_path = source / 'release-manifest.json'
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-    if manifest.get('game_free_host') is not True or manifest.get('version') != '0.9.3':
-        raise ValueError('Expected the verified 0.9.3 game-free installer package')
+    if manifest.get('game_free_host') is not True or manifest.get('version') != '0.9.4':
+        raise ValueError('Expected the verified 0.9.4 game-free installer package')
     files = manifest['files']
     total = 0
     for name, expected in files.items():

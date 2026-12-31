@@ -13,12 +13,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <wchar.h>
 #include "plat.h"
 #ifndef _WIN32
 #include "gfx_posix.h"
 #endif
 #include <SDL3/SDL.h>
 #include "nnpad.h"
+#include "party_slots.h"
 
 #define MAXDEV 16
 #define MAXCFG 64
@@ -42,7 +44,7 @@ typedef struct {
     int kb_vk[24];
 } Cfg;
 typedef struct {
-    int used, ignored;
+    int used, ignored, join_armed;
     SDL_JoystickID id; SDL_Gamepad *gp; SDL_Joystick *js;
     int slot, wireless, nbtn, naxes, nhats, gtype, has_accel, has_gyro, virt;
     char guid[40], name[80];
@@ -66,6 +68,11 @@ static Cfg g_cfg;
 static Dev g_dev[MAXDEV];
 static struct { char guid[40]; int slot; } g_mem[32];
 static int g_mem_n;
+static PartySlots g_party;
+static int g_party_committed;
+#ifdef _WIN32
+static void join_lobby(void);
+#endif
 static int g_kb_slot = -3;                  /* resolved lazily */
 static ULONGLONG g_init_ms;
 static LARGE_INTEGER g_qpf, g_last_poll;
@@ -428,6 +435,7 @@ static int slot_usable(int p, const char *guid) {            /* configured reser
 }
 static int slot_taken(int p) { for (int i = 0; i < MAXDEV; i++) if (g_dev[i].used && !g_dev[i].ignored && g_dev[i].slot == p) return 1; return 0; }
 static int assign_slot(const Dev *d) {
+    if (g_party_committed) return party_index(&g_party, d->id);
     for (int p = 0; p < 8; p++) if (g_cfg.pguid[p][0] && !_stricmp(g_cfg.pguid[p], d->guid) && !slot_taken(p)) return p;
     for (int i = 0; i < g_mem_n; i++) {
         int p = g_mem[i].slot;
@@ -545,6 +553,11 @@ int nnpad_init(void) {
     g_sdl_ok = 1;
     if (!test_device_init()) { g_sdl_ok = 0; unlock(); return 0; }
     poll_devices();
+#ifdef _WIN32
+    if (getenv("STRIKERS_8PM_JOIN_LOBBY") && !g_only_virtual && !getenv("STRIKERS_PAD_SELFTEST") &&
+        !getenv("STRIKERS_SEQ") && !getenv("STRIKERS_PLAY") && !getenv("STRIKERS_SCRIPT") && !getenv("STRIKERS_PRESS"))
+        join_lobby();
+#endif
     say("nn::pad: SDL %d.%d.%d ready (no video); %s\n", SDL_GetVersion() / 1000000, SDL_GetVersion() / 1000 % 1000, SDL_GetVersion() % 1000, g_cfg.path);
     unlock();
     return 1;
@@ -693,6 +706,109 @@ static void dev_state(const Dev *d, NnPadState *o) {      /* lock held */
      * microphone button of a DualSense: the console's Capture button (nnhid.c takes a picture), not a button the game sees */
     o->capture = d->gp && SDL_GetGamepadButton(d->gp, SDL_GAMEPAD_BUTTON_MISC1);
 }
+#ifdef _WIN32
+/* Runs before keyboard slot resolution, on the same thread as SDL polling.
+ * No separate SDL instance or persistent device GUID assignment is involved. */
+static HWND lobby_rows[8], lobby_continue;
+static int lobby_done, lobby_commit, lobby_start_armed;
+static Dev *lobby_find(uint32_t id) {
+    for(int i=0;i<MAXDEV;i++) if(g_dev[i].used && !g_dev[i].ignored && g_dev[i].id==id) return &g_dev[i];
+    return NULL;
+}
+static void lobby_refresh(void) {
+    for(int i=0;i<8;i++) {
+        wchar_t label[128]; Dev *d=i<g_party.count?lobby_find(g_party.ids[i]):NULL;
+        if(d) {
+            wchar_t name[80]=L"Controller";
+            MultiByteToWideChar(CP_UTF8,0,d->name,-1,name,80);
+            swprintf_s(label,128,L"P%d   Joined - %ls",i+1,name);
+        } else swprintf_s(label,128,L"P%d   Waiting for controller",i+1);
+        SetWindowTextW(lobby_rows[i],label);
+    }
+    EnableWindow(lobby_continue,g_party.count>0);
+}
+static void lobby_reset(void) {
+    memset(&g_party,0,sizeof g_party); lobby_start_armed=0;
+    for(int i=0;i<MAXDEV;i++) g_dev[i].join_armed=0;
+    lobby_refresh();
+}
+static void lobby_tick(void) {
+    poll_devices();
+    for(int i=g_party.count-1;i>=0;i--) if(!lobby_find(g_party.ids[i])) {
+        party_leave(&g_party,g_party.ids[i]); lobby_start_armed=0;
+    }
+    for(int i=0;i<MAXDEV;i++) {
+        Dev *d=&g_dev[i]; NnPadState state;
+        if(!d->used || d->ignored)continue;
+        dev_state(d,&state);
+        if(!(state.buttons&15))d->join_armed=1;
+        else if(d->join_armed) {
+            d->join_armed=0;
+            if(party_join(&g_party,d->id)>=0) lobby_start_armed=0;
+        }
+    }
+    if(g_party.count) {
+        Dev *d=lobby_find(g_party.ids[0]); NnPadState state;
+        if(d) {
+            dev_state(d,&state);
+            if(!(state.buttons&(1ull<<10))) lobby_start_armed=1;
+            else if(lobby_start_armed) { lobby_commit=1; lobby_done=1; }
+        }
+    }
+    lobby_refresh();
+}
+static LRESULT CALLBACK lobby_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
+    switch(msg) {
+    case WM_TIMER: lobby_tick(); return 0;
+    case WM_COMMAND:
+        switch(LOWORD(wp)) {
+        case 101: if(g_party.count) {lobby_commit=1;lobby_done=1;} return 0;
+        case 102: lobby_reset(); return 0;
+        case 103: lobby_reset(); lobby_commit=1; lobby_done=1; return 0;
+        }
+        break;
+    case WM_CLOSE: lobby_done=1; return 0;
+    }
+    return DefWindowProcW(w,msg,wp,lp);
+}
+static HWND lobby_child(HWND w,const wchar_t *cls,const wchar_t *label,int x,int y,int width,int height,int id) {
+    HWND c=CreateWindowExW(0,cls,label,WS_CHILD|WS_VISIBLE|(id?WS_TABSTOP:0),x,y,width,height,w,(HMENU)(INT_PTR)id,GetModuleHandleW(NULL),NULL);
+    if(c)SendMessageW(c,WM_SETFONT,(WPARAM)GetStockObject(DEFAULT_GUI_FONT),TRUE);
+    return c;
+}
+static void join_lobby(void) {
+    WNDCLASSW wc={0}; MSG msg;
+    wc.lpfnWndProc=lobby_proc; wc.hInstance=GetModuleHandleW(NULL);
+    wc.hCursor=LoadCursorW(NULL,MAKEINTRESOURCEW(32512)); wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
+    wc.lpszClassName=L"8PMStrikersJoinLobby";
+    if(!RegisterClassW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
+    HWND w=CreateWindowExW(WS_EX_TOPMOST|WS_EX_CONTROLPARENT,wc.lpszClassName,L"8PM Mario Strikers - Controller setup",
+        WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,CW_USEDEFAULT,CW_USEDEFAULT,540,455,NULL,NULL,wc.hInstance,NULL);
+    if(!w)return;
+    lobby_child(w,L"STATIC",L"Press a face button on each controller in player order.",20,16,490,24,0);
+    lobby_child(w,L"STATIC",L"Player 1 can press + / Start to begin, or select Continue.",20,40,490,24,0);
+    for(int i=0;i<8;i++)lobby_rows[i]=lobby_child(w,L"STATIC",L"",27,75+i*30,480,25,0);
+    lobby_continue=lobby_child(w,L"BUTTON",L"Continue",20,330,145,36,101);
+    lobby_child(w,L"BUTTON",L"Reset slots",180,330,145,36,102);
+    lobby_child(w,L"BUTTON",L"Keyboard only",340,330,155,36,103);
+    lobby_child(w,L"STATIC",L"Unjoined controllers are not passed to the game. Close for automatic assignment.",20,380,495,30,0);
+    lobby_done=lobby_commit=lobby_start_armed=0; lobby_reset();
+    ShowWindow(w,SW_SHOW); SetForegroundWindow(w);
+    if(!SetTimer(w,1,16,NULL)) {DestroyWindow(w);return;}
+    while(!lobby_done) {
+        BOOL result=GetMessageW(&msg,NULL,0,0);
+        if(result<=0) {if(result==0)PostQuitMessage((int)msg.wParam);break;}
+        if(!IsDialogMessageW(w,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    }
+    KillTimer(w,1); DestroyWindow(w);
+    if(lobby_commit) {
+        g_party_committed=1; g_kb_slot=g_party.count?-1:0;
+        reassign_all();
+        say("8PM join lobby: committed %d controllers; keyboard slot %d\n",g_party.count,g_kb_slot+1);
+    } else memset(&g_party,0,sizeof g_party);
+}
+#endif
+
 static Dev *dev_of(int player) { for (int i = 0; i < MAXDEV; i++) if (g_dev[i].used && !g_dev[i].ignored && g_dev[i].slot == player) return &g_dev[i]; return NULL; }
 
 int nnpad_present(int player) {

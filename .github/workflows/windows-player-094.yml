@@ -1,0 +1,121 @@
+name: 8PM Windows player package 0.9.4
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-player-094.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the 0.9.4 full game-free beta after package preflight
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: '1'
+      STRIKERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install icon build dependency
+        run: python -m pip install Pillow==11.3.0
+      - name: Game-free regression tests
+        run: python -m unittest discover -s tests -p test_portable_install.py -v
+      - name: Build Windows native setup and launcher
+        run: python tools/release/build_apps.py
+      - name: Native deep-path lease test
+        shell: pwsh
+        run: |
+          python -c "import sys,subprocess,pathlib; sys.path.insert(0,'tools/audit'); from build_runtime import msvc_environment; e=msvc_environment(); cl=pathlib.Path(e['VCToolsInstallDir'])/'bin/Hostx64/x64/cl.exe'; subprocess.run([str(cl),'/nologo','/EHsc','/std:c++17','/utf-8','/MT','tests/portable_root_win32.cpp','/Fe:portable_root_win32.exe','user32.lib'],env=e,check=True); subprocess.run([str(pathlib.Path('portable_root_win32.exe').absolute())],check=True)"
+      - name: Test session controller roster and compile game-free host
+        shell: pwsh
+        run: |
+          python -c "import sys,subprocess,pathlib; sys.path.insert(0,'tools/audit'); from build_runtime import msvc_environment; e=msvc_environment(); cl=pathlib.Path(e['VCToolsInstallDir'])/'bin/Hostx64/x64/cl.exe'; subprocess.run([str(cl),'/nologo','/std:c11','/MT','tests/party_slots.c','/Fe:party_slots.exe'],env=e,check=True); subprocess.run([str(pathlib.Path('party_slots.exe').absolute())],check=True)"
+          if ($LASTEXITCODE -ne 0) { throw "Roster tests failed" }
+          python scripts/fetch_deps.py sdl3 vulkan-headers glslang imgui
+          if ($LASTEXITCODE -ne 0) { throw "Dependency fetch failed" }
+          python tools/release/build_release_host.py
+          if ($LASTEXITCODE -ne 0) { throw "Native host build failed" }
+          python tools/release/make_release.py --check-host --host build/phase8/release-host/strikers_native.exe --host-provenance build/phase8/release-host/provenance.json
+          if ($LASTEXITCODE -ne 0) { throw "Host audit failed" }
+      - name: Fetch pinned official game-free player release
+        shell: pwsh
+        run: |
+          curl.exe --fail --location --retry 3 --output official-player.zip "https://github.com/MTG9T4/strikers-recomp/releases/download/v0.3.0/StrikersRecomp-0.3.0-windows-x64.zip"
+          if ($LASTEXITCODE -ne 0) { throw "Upstream download failed" }
+          $actual = (Get-FileHash official-player.zip -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne 'a7a930c3d9eca4b0f8bd96182f4629984d739b9fa3f01074edfa5055889cb0d0') { throw "Official release SHA256 mismatch" }
+      - name: Assemble full game-free portable package
+        run: python tools/release/assemble_8pm_player.py official-player.zip --stage build/8pm-player --output dist/8PM-Mario-Strikers-0.9.4-Windows-x64.zip
+      - name: Create and test the no-recompile 0.9.3 update
+        shell: pwsh
+        run: |
+          curl.exe --fail --location --retry 3 --output old-player.zip "https://github.com/The-Power-0/8PM-Mario-Strikers/releases/download/v0.9.3/8PM-Mario-Strikers-0.9.3-Windows-x64.zip"
+          if ($LASTEXITCODE -ne 0) { throw "Old release download failed" }
+          python tools/release/make_8pm_update.py old-player.zip build/8pm-player dist/8PM-Mario-Strikers-0.9.4-Update-from-0.9.3.zip
+          if ($LASTEXITCODE -ne 0) { throw "Update packaging failed" }
+          python -c "import zipfile; zipfile.ZipFile('old-player.zip').extractall('update-target'); zipfile.ZipFile('dist/8PM-Mario-Strikers-0.9.4-Update-from-0.9.3.zip').extractall('update-test')"
+          if ($LASTEXITCODE -ne 0) { throw "Update extraction failed" }
+          New-Item -ItemType Directory -Force update-target/userdata, update-target/build, update-target/cache | Out-Null
+          Set-Content update-target/userdata/test-save.txt "save"
+          Set-Content update-target/build/test-game.txt "game"
+          Set-Content update-target/cache/test-cache.txt "cache"
+          Add-Content update-target/strikers.ini "# customized"
+          & ./update-test/Apply-8PM-Update.ps1 -InstallFolder ./update-target
+          if ($LASTEXITCODE -ne 0) { throw "Update application failed" }
+          if ((Get-Content update-target/release-manifest.json -Raw | ConvertFrom-Json).version -ne "0.9.4") { throw "Version not updated" }
+          if ((Get-Content update-target/userdata/test-save.txt) -ne "save" -or (Get-Content update-target/build/test-game.txt) -ne "game" -or (Get-Content update-target/cache/test-cache.txt) -ne "cache" -or !(Select-String -Quiet -LiteralPath update-target/strikers.ini -Pattern "# customized")) { throw "Update changed user data" }
+      - name: Test offline native setup and moved installation
+        run: python tools/release/test_8pm_package.py dist/8PM-Mario-Strikers-0.9.4-Windows-x64.zip dist/portable-test.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-player-094
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+            dist/*.json
+          if-no-files-found: error
+  release:
+    needs: build
+    if: ${{ (github.event_name == 'push' || inputs.publish) && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-player-094
+          path: dist
+      - name: Publish full Windows beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## 8PM Mario Strikers 0.9.4 — Controller startup lobby
+
+          **Already installed 0.9.3?** Download the Update-from-0.9.3 ZIP, close Strikers, extract it separately, and run Apply-8PM-Update.ps1 with PowerShell. Select the existing game folder. No game recompilation is required; your local game DLLs, saves, controller settings and cache are retained. The update verifies old and new file hashes and backs up changed files.
+
+          **New installation:** Download the full Windows x64 ZIP, extract, open StrikersSetup.exe and select your own 1.3.2 ExeFS and updated RomFS plus install destination.
+
+          ### Controller setup
+          Start QR Controller first and launch StrikersRecomp.exe normally. Press a face button on each phone in desired player order. The first controller is P1. Press + / Start on P1 or Continue when ready. Reset clears the roster; Keyboard only permits keyboard play. Closing the lobby falls back to automatic assignment. Unjoined controllers do not occupy player slots in a committed roster. If a controller disconnects after starting, restart the game to assign it again.
+
+          The public-source native host has been rebuilt without game inputs. Original runtime dependencies are retained. No game data, keys, generated game DLLs or game artwork are shipped.
+
+          ### Windows CI gates
+          - Eight-slot roster regression test, native host and application compilation, game-free host audit.
+          - Full package integrity and portable setup checks.
+          - Version-pinned incremental update test with synthetic user data and modified settings.
+
+          **Beta limitation:** Live eight-phone gameplay and upstream production acceptance for the exact new host have not been run. No claim of full gameplay acceptance is made.
+          EOF
+          gh release create v0.9.4 dist/* --target "$GITHUB_SHA" --title "8PM Mario Strikers 0.9.4 — Controller Lobby Beta" --prerelease --notes-file notes.md

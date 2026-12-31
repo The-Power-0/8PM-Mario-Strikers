@@ -28,7 +28,7 @@ Windows portability-focused fork of strikers-recomp with a full game-free instal
 
 ## Get started
 
-**Documented release:** [v0.9.3](https://github.com/The-Power-0/8PM-Mario-Strikers/releases/tag/v0.9.3). Download the 0.9.3 Windows x64 ZIP, extract the entire folder, open StrikersSetup.exe, choose your preferred installation folder (or keep the extracted folder), and select your own supported ExeFS and updated RomFS for 1.3.2. Setup builds locally; open StrikersRecomp.exe afterward. Actual game compilation, gameplay and eight-controller acceptance remain unverified.
+**Documented release:** [v0.9.4](https://github.com/The-Power-0/8PM-Mario-Strikers/releases/tag/v0.9.4). Download the 0.9.4 Windows x64 ZIP, extract the entire folder, open StrikersSetup.exe, choose your preferred installation folder (or keep the extracted folder), and select your own supported ExeFS and updated RomFS for 1.3.2. Setup builds locally; open StrikersRecomp.exe afterward. Existing 0.9.3 installations can use the smaller update archive without rebuilding their game. The startup lobby assigns controllers in press-to-join order. Actual gameplay and eight-controller acceptance remain unverified.
 
 Full portable game-free installer beta; actual game compilation, gameplay, controller and two-hour soak acceptance remain pending. Drivers and Windows media components are system prerequisites.
 

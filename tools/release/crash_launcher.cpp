@@ -229,6 +229,8 @@ static int run_game(int argc,wchar_t **argv) {
     STARTUPINFOW si={sizeof(si)}; si.dwFlags=STARTF_USESTDHANDLES;
     si.hStdOutput=si.hStdError=out; si.hStdInput=GetStdHandle(STD_INPUT_HANDLE);
     PROCESS_INFORMATION p={};
+    if(!test && !gui_test::enabled && argc == 1 && !GetEnvironmentVariableW(L"STRIKERS_NO_START_SCREEN",nullptr,0))
+        SetEnvironmentVariableW(L"STRIKERS_8PM_JOIN_LOBBY",L"1");
     SetEnvironmentVariableW(L"STRIKERS_USERDATA",user.c_str());
     std::wstring ini=own+L"\\strikers.ini", pads=user+L"\\controllers.ini";
     SetEnvironmentVariableW(L"STRIKERS_PC_CONFIG",ini.c_str());
