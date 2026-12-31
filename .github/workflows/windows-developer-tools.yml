@@ -1,0 +1,78 @@
+name: Windows developer installer build
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified 0.9.1 developer tools pre-release
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install icon build dependency
+        run: python -m pip install Pillow==11.3.0
+      - name: Game-free regression tests
+        run: python -m unittest discover -s tests -p test_portable_install.py -v
+      - name: Build Windows native setup and launcher
+        run: python tools/release/build_apps.py
+      - name: Test native deep-path lease
+        shell: pwsh
+        run: |
+          python -c "import sys,subprocess,pathlib; sys.path.insert(0,'tools/audit'); from build_runtime import msvc_environment; e=msvc_environment(); cl=pathlib.Path(e['VCToolsInstallDir'])/'bin/Hostx64/x64/cl.exe'; subprocess.run([str(cl),'/nologo','/EHsc','/std:c++17','/utf-8','/MT','tests/portable_root_win32.cpp','/Fe:portable_root_win32.exe','user32.lib'],env=e,check=True); subprocess.run([str(pathlib.Path('portable_root_win32.exe').absolute())],check=True)"
+      - name: Package review-only setup executables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/8PM-Mario-Strikers-0.9.1-Windows-Developer-Tools | Out-Null
+          $dest = 'dist/8PM-Mario-Strikers-0.9.1-Windows-Developer-Tools'
+          Copy-Item build/phase8/apps/StrikersSetup.exe,build/phase8/apps/StrikersRecomp.exe,build/phase8/apps/app-proof.json,LICENSE,tools/release/REVIEW-ONLY.txt $dest
+          @'
+          8PM Mario Strikers 0.9.1 — native developer setup tools
+          NOT a complete player installer. These binaries intentionally require a verified player release package.
+          This archive contains no game, host runtime, generated game DLL, game assets, or game files.
+          The Windows native build and synthetic relocation tests have passed.
+          Full player package acceptance (including the upstream game-free audit) remains pending.
+          Corresponding project sources: GitHub source archives for tag v0.9.1.
+          '@ | Set-Content "$dest/README.txt"
+          Compress-Archive -Path "$dest/*" -DestinationPath "dist/8PM-Mario-Strikers-0.9.1-Windows-Developer-Tools.zip"
+          (Get-FileHash "dist/8PM-Mario-Strikers-0.9.1-Windows-Developer-Tools.zip" -Algorithm SHA256).Hash.ToLower() + "  8PM-Mario-Strikers-0.9.1-Windows-Developer-Tools.zip" | Set-Content "dist/SHA256SUMS.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-developer-tools
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+  release:
+    needs: build
+    if: ${{ inputs.publish && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-developer-tools
+          path: dist
+      - name: Publish v0.9.1 developer tools preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## Windows installer and launcher — developer preview
+
+          Native x64 `StrikersSetup.exe` and `StrikersRecomp.exe` compiled using MSVC, with game-free regression and native long-path lease tests.
+
+          **This is a developer-tools pre-release, not a playable installation bundle.** It intentionally does not include a verified player host, game DLLs, game files, or the full pinned dependency bundle. Setup still requires the full verified player release manifest. All upstream game-free, license/source and gameplay acceptance gates remain intact, and full player validation is pending.
+
+          Download the developer-tools ZIP and SHA256 checksum below. The tagged source archives provide the corresponding project source.
+          EOF
+          gh release create v0.9.1 dist/* --target "$GITHUB_SHA" --title "8PM Mario Strikers 0.9.1 — Windows Developer Tools" --prerelease --notes-file notes.md
